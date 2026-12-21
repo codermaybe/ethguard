@@ -16,8 +16,8 @@ Canary 回答的是：**这个提交在这一时间窗口，对这一组公开 H
 
 [工作流](../../.github/workflows/live-canary.yml)对**报告交付**有不同要求，均以产物完整、退出码匹配为前提：
 
-- 定时任务允许交付三种状态；预发布 tag（含 `-`）允许 `passed` 或 `inconclusive`。
-- 稳定 tag 和普通手动运行要求 `passed`。`v*` tag push 可触发观察；[发布流程](release-contract.md)在公开后显式传入提交和版本复用该工作流。观察不会回滚发布。
+- 定时任务仅对 `inconclusive` 做报告交付；`failed`、无效证据或退出码不匹配仍失败。
+- 预发布 tag（含 `-`）允许 `passed` 或 `inconclusive`；稳定 tag 与普通手动运行要求 `passed`。独立 tag push 不触发观察；仅 [release.yml](release-contract.md) 正式发布后通过 `workflow_call` 传入提交和版本复用该工作流。观察不会回滚发布。
 - 看 Summary 中的真实状态和 `live-canary-<run_id>-<attempt>`，不要把绿色任务当作业务通过。观察与复核 artifact 配置保留 90 天；到期后只剩定位信息或摘要不等于仍可下载。
 
 ## 一次观察的边界
@@ -62,14 +62,13 @@ go build -trimpath -o "$out/livecanary" ./cmd/livecanary
 下载可信工作流 artifact 后，令 `bundle` 为解包目录，分别核对文件清单、内部关联和重跑资格：
 
 ```sh
-(cd "$bundle" && sha256sum -c SHA256SUMS)
 go run ./cmd/livecanary verify -dir "$bundle"
 go run ./cmd/livecanary check-rerun -manifest "$bundle/manifest.json"
 ```
 
-`verify` 核对 run ID、plan、manifest 原始字节摘要和可用的 registry 副本摘要，不判断 `passed`，也不验证 runner 身份。摘要只能绑定内容；对外引用还需要可追溯的仓库、run、attempt、提交与 artifact。不要把本地重跑称为外部复核。
+`verify` 核对 run ID、plan、manifest 原始字节摘要和可用的 registry 副本摘要，不判断 `passed`，也不验证 runner 身份。摘要只能绑定内容、不是签名，对外引用还需要可追溯的仓库、run、attempt、提交与 artifact。不要把本地重跑称为外部复核。
 
-[独立复核工作流](../../.github/workflows/live-canary-recheck.yml)手动输入 `source_run_id`、`source_artifact`，可再固定 `expected_manifest_sha256`。仅使用可信来源：任务会检出并构建原 manifest 指向的源码，再访问其成员。它拒绝 `failed` 原报告，以当前工具检查执行身份，用原提交的 `rerun -manifest <manifest.json> -out <new-report.json>` **重新联网**，不重新取 Chainlist；原报告和复跑报告分别保留。用当前工具离线比较：
+[独立复核工作流](../../.github/workflows/live-canary-recheck.yml)手动输入 `source_run_id`、`source_artifact`，可再固定 `expected_manifest_sha256`。仅使用可信来源：任务先用当前工具验证原产物关联和执行身份，再检出并构建原 manifest 指向的源码，最后才访问其成员。它拒绝 `failed` 原报告；用原提交的 `rerun -manifest <manifest.json> -out <new-report.json>` **重新联网**，不重新取 Chainlist；原报告和复跑报告分别保留。用当前工具离线比较：
 
 ```sh
 go run ./cmd/livecanary compare -manifest "$bundle/manifest.json" \

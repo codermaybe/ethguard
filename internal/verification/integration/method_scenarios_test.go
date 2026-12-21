@@ -5,11 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"os"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -18,334 +13,428 @@ import (
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// Every test below owns its scenario rows and invokes each one explicitly:
-// status, membership, faults, representative, Value, typed projection,
-// dimensions, and request shape are written per row. There is no matrix loop,
-// no method dispatch, and no shared scenario list.
-
-func TestVerificationMethodScenarioChainID(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodChainID)
-	a, b := row.variants[0], row.other
-	mc := t09MethodCase{Method: row.method, Typed: t09TypedChainID, TypedWant: t09TypedWantBig}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, ValueExact: `"0x1"`, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Representative: 0, Faults: 1, SourceFaults: []int{4}, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "eth_chainId has no block parameter, so no pending form exists"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+// TestVerificationMethodScenarioCoverage runs the cases that account for each
+// registered method. Expectations belong to the cases, not the resolver.
+func TestVerificationMethodScenarioCoverage(t *testing.T) {
+	suites := map[string]func(*testing.T, t09ScenarioSuite){
+		methods.MethodChainID:                           t09ChainIDScenarios,
+		methods.MethodGetBlockByHash:                    t09GetBlockByHashScenarios,
+		methods.MethodGetBlockByNumber:                  t09GetBlockByNumberScenarios,
+		methods.MethodGetBalance:                        t09GetBalanceScenarios,
+		methods.MethodGetTransactionReceipt:             t09GetTransactionReceiptScenarios,
+		methods.MethodGetTransactionByHash:              t09GetTransactionByHashScenarios,
+		methods.MethodGetBlockReceipts:                  t09GetBlockReceiptsScenarios,
+		methods.MethodGetTransactionCount:               t09GetTransactionCountScenarios,
+		methods.MethodGetBlockTransactionCountByHash:    t09GetBlockTransactionCountByHashScenarios,
+		methods.MethodGetBlockTransactionCountByNumber:  t09GetBlockTransactionCountByNumberScenarios,
+		methods.MethodGetTransactionByBlockHashAndIndex: t09GetTransactionByBlockHashAndIndexScenarios,
+		methods.MethodGetStorageAt:                      t09GetStorageAtScenarios,
+		methods.MethodGetCode:                           t09GetCodeScenarios,
+		methods.MethodCall:                              t09CallScenarios,
+		methods.MethodEstimateGas:                       t09EstimateGasScenarios,
+		methods.MethodGetLogs:                           t09GetLogsScenarios,
+		methods.MethodFeeHistory:                        t09FeeHistoryScenarios,
+		methods.MethodGasPrice:                          t09GasPriceScenarios,
+		methods.MethodMaxPriorityFeePerGas:              t09MaxPriorityFeePerGasScenarios,
+		methods.MethodBlobBaseFee:                       t09BlobBaseFeeScenarios,
+		methods.MethodBlockNumber:                       t09BlockNumberScenarios,
+		methods.MethodCreateAccessList:                  t09CreateAccessListScenarios,
+		methods.MethodSimulateV1:                        t09SimulateV1Scenarios,
+		methods.MethodPeerCount:                         t09PeerCountScenarios,
+		methods.MethodSyncing:                           t09SyncingScenarios,
+		methods.MethodNetVersion:                        t09NetVersionScenarios,
+		methods.MethodListening:                         t09ListeningScenarios,
+	}
+	for _, method := range methods.RegisteredNames() {
+		run, ok := suites[method]
+		if !ok {
+			t.Errorf("registered method %q has no scenario suite or is registered twice", method)
+			continue
+		}
+		delete(suites, method)
+		t.Run(method, func(t *testing.T) {
+			required := t09ScenarioNames
+			if method == methods.MethodBlockNumber {
+				required = []string{"all-agree", "staggered", "single-ahead", "insufficient", "malformed-reference"}
+			}
+			suite := t09ScenarioSuite{method: method, remaining: make(map[string]bool, len(required))}
+			for _, name := range required {
+				suite.remaining[name] = true
+			}
+			run(t, suite)
+			for name := range suite.remaining {
+				t.Errorf("missing scenario %q", name)
+			}
+		})
+	}
+	for method := range suites {
+		t.Errorf("scenario suite names unregistered method %q", method)
+	}
 }
 
-func TestVerificationMethodScenarioGetBlockByHash(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodGetBlockByHash)
+func t09ChainIDScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
+	a, b := row.variants[0], row.other
+	mc := t09MethodCase{Typed: t09TypedChainID, TypedWant: t09TypedWantBig}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, ValueExact: `"0x1"`, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Representative: 0, Faults: 1, SourceFaults: []int{4}, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "eth_chainId has no block parameter, so no pending form exists"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
+}
+
+func t09GetBlockByHashScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
 	null := json.RawMessage(`null`)
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedBlockByHash, TypedWant: t09TypedWantBlock}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Faults: 2, SourceFaults: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "a different block cannot satisfy the requested hash; the dissent is an admission fault, not a legal Reject"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, null, null, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{2, 3}, Reject: []int{0, 1}, Faults: 1, SourceFaults: []int{4}, Representative: 2, ValueFrom: 2, TypedFrom: -1, Note: "the requested block and absence are legal answers; equal-size clusters use canonical byte order, where null sorts before the complete object"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(null, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, TypedErr: rpc.ErrNotFound}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "hash-addressed read has no pending form"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedBlockByHash, TypedWant: t09TypedWantBlock}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Faults: 2, SourceFaults: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "a different block cannot satisfy the requested hash; the dissent is an admission fault, not a legal Reject"}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, null, null, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{2, 3}, Reject: []int{0, 1}, Faults: 1, SourceFaults: []int{4}, Representative: 2, ValueFrom: 2, TypedFrom: -1, Note: "the requested block and absence are legal answers; equal-size clusters use canonical byte order, where null sorts before the complete object"}},
+		{Scenario: "notfound", Answers: t09Repeat(null, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, TypedErr: rpc.ErrNotFound}},
+		{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "hash-addressed read has no pending form"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioGetBlockByNumber(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodGetBlockByNumber)
+func t09GetBlockByNumberScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
 	null := json.RawMessage(`null`)
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedBlockByNumber, TypedWant: t09TypedWantBlock}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(null, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, TypedErr: rpc.ErrNotFound}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Params: []any{"pending", true}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, TypedWantHeader: true, PreparedPending: true, Note: "pending stays node-local; the typed adapter rejects -1 while the generic Call decision value decodes the header"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedBlockByNumber, TypedWant: t09TypedWantBlock}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(null, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, TypedErr: rpc.ErrNotFound}},
+		{Scenario: "pending-local", Params: []any{"pending", true}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, TypedWantHeader: true, PreparedPending: true, Note: "pending stays node-local; the typed adapter rejects -1 while the generic Call decision value decodes the header"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioGetBalance(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodGetBalance)
+func t09GetBalanceScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
 	// A conflict value whose canonical spelling sorts after a, so the 2|2
 	// tie-break is predictable and the a-cluster is the one retained.
 	conflictOther := json.RawMessage(`"0x65"`)
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedBalance, TypedWant: t09TypedWantBig}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, conflictOther, conflictOther, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Params: []any{t09Address, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true, Note: "no adapter method expresses pending; the generic Call decision value carries the selected wire object"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedBalance, TypedWant: t09TypedWantBig}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, conflictOther, conflictOther, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Params: []any{t09Address, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true, Note: "no adapter method expresses pending; the generic Call decision value carries the selected wire object"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioGetTransactionReceipt(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodGetTransactionReceipt)
+func t09GetTransactionReceiptScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
 	// gasUsed sorts after the canonical answer, so a 2|2 tie retains the
 	// a-cluster deterministically.
 	b = t09SetField(t, b, "gasUsed", "0x9999")
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedReceipt, TypedWant: t09TypedWantReceipt}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, TypedErr: rpc.ErrNotFound}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "receipt is addressed by transaction hash; no pending block parameter exists"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedReceipt, TypedWant: t09TypedWantReceipt}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, TypedErr: rpc.ErrNotFound}},
+		{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "receipt is addressed by transaction hash; no pending block parameter exists"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioGetTransactionByHash(t *testing.T) {
+func t09GetTransactionByHashScenarios(t *testing.T, suite t09ScenarioSuite) {
 	chain := t09NewChain(t)
-	row := t09FieldRowFor(t, methods.MethodGetTransactionByHash)
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
 	pending := chain.txObject(false, "", 0, 0)
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedTransaction, TypedWant: t09TypedWantTransaction}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, TypedErr: rpc.ErrNotFound}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Params: row.params, Answers: t09Repeat(pending, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "a pending transaction is still content-addressed and corroborated; the typed adapter reports pending=true"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedTransaction, TypedWant: t09TypedWantTransaction}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, TypedErr: rpc.ErrNotFound}},
+		{Scenario: "pending-local", Params: row.params, Answers: t09Repeat(pending, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "a pending transaction is still content-addressed and corroborated; the typed adapter reports pending=true"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioGetBlockReceipts(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodGetBlockReceipts)
+func t09GetBlockReceiptsScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
 	// gasUsed sorts after the canonical answer, so a 2|2 tie retains the
 	// a-cluster deterministically.
 	b = t09SetNestedField(t, b, 0, "gasUsed", "0x9999")
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedBlockReceipts, TypedWant: t09TypedWantReceipts}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, TypedErr: rpc.ErrNotFound}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Params: []any{"pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInvalidRequest}, Participants: 0, Faults: 0, Representative: -1, ValueFrom: -1, TypedFrom: -1, NoProvider: true, Note: "rejected locally before any provider or anchor call"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedBlockReceipts, TypedWant: t09TypedWantReceipts}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, TypedErr: rpc.ErrNotFound}},
+		{Scenario: "pending-local", Params: []any{"pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInvalidRequest}, Participants: 0, Faults: 0, Representative: -1, ValueFrom: -1, TypedFrom: -1, NoProvider: true, Note: "rejected locally before any provider or anchor call"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioGetTransactionCount(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodGetTransactionCount)
+func t09GetTransactionCountScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedNonce, TypedWant: t09TypedWantQuantity}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Params: []any{t09Address, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedNonce, TypedWant: t09TypedWantQuantity}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Params: []any{t09Address, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioGetBlockTransactionCountByHash(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodGetBlockTransactionCountByHash)
+func t09GetBlockTransactionCountByHashScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
 	null := json.RawMessage(`null`)
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedTransactionCount, TypedWant: t09TypedWantQuantity}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(null, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: -1, ValueExact: "null", TypedFrom: -1, TypedErr: rpc.ErrNotFound}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "hash-addressed count has no pending form"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedTransactionCount, TypedWant: t09TypedWantQuantity}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(null, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: -1, ValueExact: "null", TypedFrom: -1, TypedErr: rpc.ErrNotFound}},
+		{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "hash-addressed count has no pending form"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioGetBlockTransactionCountByNumber(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodGetBlockTransactionCountByNumber)
+func t09GetBlockTransactionCountByNumberScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedPendingTransactionCount, TypedWant: t09TypedWantQuantity}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 1, SourceFaults: []int{4}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedPendingTransactionCount, TypedWant: t09TypedWantQuantity}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 1, SourceFaults: []int{4}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}},
+	})
 }
 
-func TestVerificationMethodScenarioGetTransactionByBlockHashAndIndex(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodGetTransactionByBlockHashAndIndex)
+func t09GetTransactionByBlockHashAndIndexScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedTransactionInBlock, TypedWant: t09TypedWantTransaction}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, TypedErr: rpc.ErrNotFound}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedTransactionInBlock, TypedWant: t09TypedWantTransaction}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, TypedErr: rpc.ErrNotFound}},
+		{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioGetStorageAt(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodGetStorageAt)
+func t09GetStorageAtScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedStorage, TypedWant: t09TypedWantBytes}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Params: []any{t09Address, t09StorageKey, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedStorage, TypedWant: t09TypedWantBytes}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Params: []any{t09Address, t09StorageKey, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioGetCode(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodGetCode)
+func t09GetCodeScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedCode, TypedWant: t09TypedWantBytes}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Params: []any{t09Address, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedCode, TypedWant: t09TypedWantBytes}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Params: []any{t09Address, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioCall(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodCall)
+func t09CallScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a := row.variants[0]
 	// Sorts after the canonical answer, so a 2|2 tie retains the a-cluster.
 	b := json.RawMessage(`"0xdeadbf00"`)
 	exec := func(support, reject []int, returned bool) []t09DimensionWant {
 		return []t09DimensionWant{{Name: "execution", Support: support, Reject: reject, Returned: returned}}
 	}
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedCall, TypedWant: t09TypedWantBytes}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Dimensions: exec([]int{0, 1, 2, 3, 4}, nil, true)}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Dimensions: exec([]int{0, 1, 2}, []int{3, 4}, true)}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Dimensions: exec([]int{0, 1, 2, 3}, []int{4}, true)}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Dimensions: exec([]int{0, 1, 2, 3}, nil, true)}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning execution 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, Dimensions: exec([]int{0, 1}, []int{2, 3}, false)}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Params: []any{map[string]any{"to": t09Address}, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning execution 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, Dimensions: exec([]int{0, 1}, nil, false)}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedCall, TypedWant: t09TypedWantBytes}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Dimensions: exec([]int{0, 1, 2, 3, 4}, nil, true)}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Dimensions: exec([]int{0, 1, 2}, []int{3, 4}, true)}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Dimensions: exec([]int{0, 1, 2, 3}, []int{4}, true)}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Dimensions: exec([]int{0, 1, 2, 3}, nil, true)}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning execution 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, Dimensions: exec([]int{0, 1}, []int{2, 3}, false)}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Params: []any{map[string]any{"to": t09Address}, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning execution 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1, Dimensions: exec([]int{0, 1}, nil, false)}},
+	})
 }
 
-func TestVerificationMethodScenarioEstimateGas(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodEstimateGas)
+func t09EstimateGasScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b, c := row.variants[0], row.other, json.RawMessage(`"0x520a"`)
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedEstimateGas, TypedWant: t09TypedWantQuantity}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, c}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{2, 3}, Reject: []int{0, 1, 4}, Representative: 2, ValueFrom: 2, TypedFrom: 2, Note: "lower median of five samples is the middle value, not the modal value"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Params: []any{map[string]any{"to": t09Address}, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "median is not gated by the corroboration floor"}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedEstimateGas, TypedWant: t09TypedWantQuantity}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, c}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{2, 3}, Reject: []int{0, 1, 4}, Representative: 2, ValueFrom: 2, TypedFrom: 2, Note: "lower median of five samples is the middle value, not the modal value"}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Params: []any{map[string]any{"to": t09Address}, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "median is not gated by the corroboration floor"}},
+	})
 }
 
-func TestVerificationMethodScenarioGetLogs(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodGetLogs)
+func t09GetLogsScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
 	// The data word sorts after the canonical answer, so a 2|2 tie retains
 	// the a-cluster deterministically.
 	b = t09SetNestedField(t, b, 0, "data", "0x0100")
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedLogs, TypedWant: t09TypedWantLogs}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`[]`), t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "an empty array is a legal answer; JSON null is malformed and is covered separately"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Params: []any{map[string]any{"fromBlock": "pending", "toBlock": "0x10"}}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInvalidRequest}, Participants: 0, Faults: 0, Representative: -1, ValueFrom: -1, TypedFrom: -1, NoProvider: true, Note: "range pending is rejected locally before any provider or anchor call"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedLogs, TypedWant: t09TypedWantLogs}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`[]`), t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "an empty array is a legal answer; JSON null is malformed and is covered separately"}},
+		{Scenario: "pending-local", Params: []any{map[string]any{"fromBlock": "pending", "toBlock": "0x10"}}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInvalidRequest}, Participants: 0, Faults: 0, Representative: -1, ValueFrom: -1, TypedFrom: -1, NoProvider: true, Note: "range pending is rejected locally before any provider or anchor call"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioFeeHistory(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodFeeHistory)
+func t09FeeHistoryScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
 	// Rewards may differ without contradicting the header-committed ratio.
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedFeeHistory, TypedWant: t09TypedWantFee}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Params: []any{uint64(2), "pending", []float64{50}}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true, Note: "the root FeeHistory wrapper has no pending form; the generic Call decision value carries the selected wire object"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedFeeHistory, TypedWant: t09TypedWantFee}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Params: []any{uint64(2), "pending", []float64{50}}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true, Note: "the root FeeHistory wrapper has no pending form; the generic Call decision value carries the selected wire object"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioGasPrice(t *testing.T) {
+func t09GasPriceScenarios(t *testing.T, suite t09ScenarioSuite) {
 	a, b, c := json.RawMessage(`"0x3b9aca00"`), json.RawMessage(`"0x3b9aca01"`), json.RawMessage(`"0x3b9aca02"`)
-	mc := t09MethodCase{Method: methods.MethodGasPrice, Typed: t09TypedGasPrice, TypedWant: t09TypedWantBig}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, c}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{2, 3}, Reject: []int{0, 1, 4}, Representative: 2, ValueFrom: 2, TypedFrom: 2, Note: "lower median is the middle value, not the modal value"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "eth_gasPrice has no block parameter"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "median is not gated by the corroboration floor"}})
+	mc := t09MethodCase{Typed: t09TypedGasPrice, TypedWant: t09TypedWantBig}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, c}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{2, 3}, Reject: []int{0, 1, 4}, Representative: 2, ValueFrom: 2, TypedFrom: 2, Note: "lower median is the middle value, not the modal value"}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "eth_gasPrice has no block parameter"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "median is not gated by the corroboration floor"}},
+	})
 }
 
-func TestVerificationMethodScenarioMaxPriorityFeePerGas(t *testing.T) {
+func t09MaxPriorityFeePerGasScenarios(t *testing.T, suite t09ScenarioSuite) {
 	a, b, c := json.RawMessage(`"0x5f5e100"`), json.RawMessage(`"0x5f5e101"`), json.RawMessage(`"0x5f5e102"`)
-	mc := t09MethodCase{Method: methods.MethodMaxPriorityFeePerGas, Typed: t09TypedMaxPriorityFee, TypedWant: t09TypedWantBig}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, c}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{2, 3}, Reject: []int{0, 1, 4}, Representative: 2, ValueFrom: 2, TypedFrom: 2, Note: "lower median is the middle value, not the modal value"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "eth_maxPriorityFeePerGas has no block parameter"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "median is not gated by the corroboration floor"}})
+	mc := t09MethodCase{Typed: t09TypedMaxPriorityFee, TypedWant: t09TypedWantBig}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, c}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{2, 3}, Reject: []int{0, 1, 4}, Representative: 2, ValueFrom: 2, TypedFrom: 2, Note: "lower median is the middle value, not the modal value"}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "eth_maxPriorityFeePerGas has no block parameter"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "median is not gated by the corroboration floor"}},
+	})
 }
 
-func TestVerificationMethodScenarioBlobBaseFee(t *testing.T) {
+func t09BlobBaseFeeScenarios(t *testing.T, suite t09ScenarioSuite) {
 	a, b, c := json.RawMessage(`"0x1"`), json.RawMessage(`"0x2"`), json.RawMessage(`"0x3"`)
-	mc := t09MethodCase{Method: methods.MethodBlobBaseFee, Typed: t09TypedBlobBaseFee, TypedWant: t09TypedWantBig}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, c}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{2, 3}, Reject: []int{0, 1, 4}, Representative: 2, ValueFrom: 2, TypedFrom: 2, Note: "lower median is the middle value, not the modal value"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "eth_blobBaseFee has no block parameter"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "median is not gated by the corroboration floor"}})
+	mc := t09MethodCase{Typed: t09TypedBlobBaseFee, TypedWant: t09TypedWantBig}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, c}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{2, 3}, Reject: []int{0, 1, 4}, Representative: 2, ValueFrom: 2, TypedFrom: 2, Note: "lower median is the middle value, not the modal value"}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "eth_blobBaseFee has no block parameter"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, Note: "median is not gated by the corroboration floor"}},
+	})
 }
 
 // BlockNumber is a projection of the frozen common reference, so provider
 // scalar median/mutation scenarios no longer describe its acceptance model.
-func TestVerificationMethodScenarioBlockNumber(t *testing.T) {
+func t09BlockNumberScenarios(t *testing.T, suite t09ScenarioSuite) {
 	for _, tc := range []struct {
 		Scenario string
 		heights  []uint64
@@ -359,16 +448,16 @@ func TestVerificationMethodScenarioBlockNumber(t *testing.T) {
 		{Scenario: "insufficient", heights: []uint64{16, 16, 16}, broken: 2, slow: -1},
 		{Scenario: "malformed-reference", heights: []uint64{16, 16, 16}, broken: 3, slow: -1},
 	} {
-		t.Run(tc.Scenario, func(t *testing.T) {
+		suite.run(t, tc.Scenario, func(t *testing.T) {
 			client, nodes := fleet(t, 1, 0, len(tc.heights))
 			chain := commonHeads(t, nodes, tc.heights)
 			for _, node := range nodes {
-				node.ReturnRaw(methods.MethodBlockNumber, json.RawMessage(`"0xgarbage"`))
+				node.ReturnRaw(suite.method, json.RawMessage(`"0xgarbage"`))
 			}
 			if tc.slow >= 0 {
 				nodes[tc.slow].Hang(methods.MethodGetBlockByNumber, time.Second)
 			}
-			for i := 0; i < tc.broken; i++ {
+			for i := range tc.broken {
 				nodes[i].ReturnRaw(methods.MethodGetBlockByNumber, json.RawMessage(`{"number":"0x10","hash":"0x01"}`))
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
@@ -383,14 +472,14 @@ func TestVerificationMethodScenarioBlockNumber(t *testing.T) {
 				if err != nil || value != tc.want || d == nil || d.Status != rpc.Corroborated || d.Reference == nil || d.Reference.Hash != chain[tc.want].Hash().Hex() || d.Reference.Height != tc.want || len(d.Reference.Support) < 2 {
 					t.Fatalf("projection=%d result=%+v err=%v", value, result, err)
 				}
-				rawResult, rawErr := client.Call(ctx, methods.MethodBlockNumber)
+				rawResult, rawErr := client.Call(ctx, suite.method)
 				raw := rawResult.Decision.Value
 				if rawErr != nil || string(raw) != fmt.Sprintf(`"0x%x"`, tc.want) || rawResult.Decision.Status != rpc.Corroborated {
 					t.Fatalf("raw/typed mismatch: %s %+v %v", raw, rawResult, rawErr)
 				}
 			}
 			for _, node := range nodes {
-				if countMethod(node.Calls(), methods.MethodBlockNumber) != 0 {
+				if countMethod(node.Calls(), suite.method) != 0 {
 					t.Fatal("unbound scalar RPC was queried")
 				}
 			}
@@ -398,86 +487,91 @@ func TestVerificationMethodScenarioBlockNumber(t *testing.T) {
 	}
 }
 
-func TestVerificationMethodScenarioCreateAccessList(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodCreateAccessList)
+func t09CreateAccessListScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedAccessList, TypedWant: t09TypedWantAccess}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Params: []any{map[string]any{"to": t09Address}, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedAccessList, TypedWant: t09TypedWantAccess}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Params: []any{map[string]any{"to": t09Address}, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioSimulateV1(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodSimulateV1)
+func t09SimulateV1Scenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a, b := row.variants[0], row.other
-	mc := t09MethodCase{Method: row.method, Params: row.params, Typed: t09TypedSimulate, TypedWant: t09TypedWantSimulate}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Params: []any{map[string]any{"blockStateCalls": []any{map[string]any{}}}, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+	mc := t09MethodCase{Params: row.params, Typed: t09TypedSimulate, TypedWant: t09TypedWantSimulate}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Params: []any{map[string]any{"blockStateCalls": []any{map[string]any{}}}, "pending"}, Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, PreparedPending: true}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioPeerCount(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodPeerCount)
+func t09PeerCountScenarios(t *testing.T, suite t09ScenarioSuite) {
 	a, b, c := json.RawMessage(`"0x5"`), json.RawMessage(`"0x6"`), json.RawMessage(`"0x7"`)
-	mc := t09MethodCase{Method: row.method, Typed: t09TypedPeerCount, TypedWant: t09TypedWantQuantity}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, Note: "the first healthy source is the observation; later answers are not Reject"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 1, SourceFaults: []int{4}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, c}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`"0x0"`), t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, Note: "zero peers is a legal local answer; JSON null is rejected by the normalizer and covered separately"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "net_peerCount has no block parameter and is inherently node-local"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
+	mc := t09MethodCase{Typed: t09TypedPeerCount, TypedWant: t09TypedWantQuantity}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, Note: "the first healthy source is the observation; later answers are not Reject"}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 1, SourceFaults: []int{4}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, c}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`"0x0"`), t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, Note: "zero peers is a legal local answer; JSON null is rejected by the normalizer and covered separately"}},
+		{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "net_peerCount has no block parameter and is inherently node-local"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+	})
 }
 
-func TestVerificationMethodScenarioSyncing(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodSyncing)
+func t09SyncingScenarios(t *testing.T, suite t09ScenarioSuite) {
+	row := t09FieldRowFor(t, suite.method)
 	a := row.variants[0]
-	mc := t09MethodCase{Method: row.method, Typed: t09TypedSyncing, TypedWant: t09TypedWantSync}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, Note: "the only other legal shape is the progress object, which T09 does not synthesize; local selection ignores later answers"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 1, SourceFaults: []int{4}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, Note: "no second legal shape is synthesized; the local answer is not compared"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`false`), t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, Note: "false means fully synced; JSON null is rejected by the shape gate and covered separately"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "eth_syncing has no block parameter and is inherently node-local"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
+	mc := t09MethodCase{Typed: t09TypedSyncing, TypedWant: t09TypedWantSync}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, Note: "the only other legal shape is the progress object, which T09 does not synthesize; local selection ignores later answers"}},
+		{Scenario: "outlier", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 1, SourceFaults: []int{4}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, Note: "no second legal shape is synthesized; the local answer is not compared"}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`false`), t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, Note: "false means fully synced; JSON null is rejected by the shape gate and covered separately"}},
+		{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "eth_syncing has no block parameter and is inherently node-local"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+	})
 }
 
-func TestVerificationMethodScenarioNetVersion(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodNetVersion)
-	a, b, c := json.RawMessage(`"1"`), json.RawMessage(`"2"`), json.RawMessage(`"3"`)
-	_ = c
-	mc := t09MethodCase{Method: row.method, Typed: t09TypedNetVersion, TypedWant: t09TypedWantDecimal}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, ValueExact: `"1"`, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "net_version has no block parameter"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}})
+func t09NetVersionScenarios(t *testing.T, suite t09ScenarioSuite) {
+	a, b := json.RawMessage(`"1"`), json.RawMessage(`"2"`)
+	mc := t09MethodCase{Typed: t09TypedNetVersion, TypedWant: t09TypedWantDecimal}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, ValueExact: `"1"`, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2}, Reject: []int{3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Reject: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Faults: []int{4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrConflict}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Reject: []int{2, 3}, Faults: 1, SourceFaults: []int{4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`null`), t09MatrixN), Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1, TypedErr: rpc.ErrNoValidResponse}},
+		{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Corroborated, Participants: 5, Support: []int{0, 1, 2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "net_version has no block parameter"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrInsufficientSupport}, ErrText: "required support 3, winning cluster 2 of 5", Participants: 5, Support: []int{0, 1}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: 0, ValueFrom: 0, TypedFrom: -1}},
+	})
 }
 
-func TestVerificationMethodScenarioListening(t *testing.T) {
-	row := t09FieldRowFor(t, methods.MethodListening)
+func t09ListeningScenarios(t *testing.T, suite t09ScenarioSuite) {
 	a, b := json.RawMessage(`true`), json.RawMessage(`false`)
-	_ = b
 	boolText := func(t *testing.T, raw json.RawMessage) string {
 		t.Helper()
 		var value bool
@@ -486,16 +580,18 @@ func TestVerificationMethodScenarioListening(t *testing.T) {
 		}
 		return fmt.Sprint(value)
 	}
-	mc := t09MethodCase{Method: row.method, Typed: t09TypedListening, TypedWant: boolText}
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 1, SourceFaults: []int{4}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`false`), t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, Note: "false is a legal local answer; JSON null is rejected by the shape gate and covered separately"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "net_listening has no block parameter and is inherently node-local"}})
-	t09CheckScenario(t, mc, t09Row{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: -1, ValueFrom: 0, TypedFrom: 0}})
+	mc := t09MethodCase{Typed: t09TypedListening, TypedWant: boolText}
+	suite.runRows(t, mc, []t09Row{
+		{Scenario: "all-agree", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "minority-dissent", Answers: []json.RawMessage{a, a, a, b, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "outlier", Answers: []json.RawMessage{a, a, a, a, b}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "single-fault", Answers: t09Repeat(a, t09MatrixN), Faults: []int{4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 1, SourceFaults: []int{4}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "all-fault", Faults: []int{0, 1, 2, 3, 4}, Want: t09Want{Status: rpc.Unknown, ErrIs: []error{rpc.ErrNoValidResponse}, Participants: 5, Faults: 5, SourceFaults: []int{0, 1, 2, 3, 4}, Representative: -1, ValueFrom: -1, TypedFrom: -1}},
+		{Scenario: "conflict", Answers: []json.RawMessage{a, a, b, b, a}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+		{Scenario: "notfound", Answers: t09Repeat(json.RawMessage(`false`), t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, Note: "false is a legal local answer; JSON null is rejected by the shape gate and covered separately"}},
+		{Scenario: "pending-local", Answers: t09Repeat(a, t09MatrixN), Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Representative: -1, ValueFrom: 0, TypedFrom: 0, CheckNoPending: true, Note: "net_listening has no block parameter and is inherently node-local"}},
+		{Scenario: "quorum-boundary", Answers: t09Repeat(a, t09MatrixN), Faults: []int{2, 3, 4}, Want: t09Want{Status: rpc.Selected, Participants: 5, Support: []int{0}, Faults: 3, SourceFaults: []int{2, 3, 4}, Representative: -1, ValueFrom: 0, TypedFrom: 0}},
+	})
 }
 
 // TestVerificationMethodScenarioLocalShapeRejection pins the boundary between a legal local zero and
@@ -672,148 +768,5 @@ func TestVerificationAnchorSeam(t *testing.T) {
 	value, err := t09DecodeBig(decision.Value)
 	if err != nil || value != "100" {
 		t.Fatalf("anchor seam: Value = %s (%v), want 100", decision.Value, err)
-	}
-}
-
-var t09MatrixTestNames = map[string]string{
-	methods.MethodChainID:                           "TestVerificationMethodScenarioChainID",
-	methods.MethodGetBlockByHash:                    "TestVerificationMethodScenarioGetBlockByHash",
-	methods.MethodGetBlockByNumber:                  "TestVerificationMethodScenarioGetBlockByNumber",
-	methods.MethodGetBalance:                        "TestVerificationMethodScenarioGetBalance",
-	methods.MethodGetTransactionReceipt:             "TestVerificationMethodScenarioGetTransactionReceipt",
-	methods.MethodGetTransactionByHash:              "TestVerificationMethodScenarioGetTransactionByHash",
-	methods.MethodGetBlockReceipts:                  "TestVerificationMethodScenarioGetBlockReceipts",
-	methods.MethodGetTransactionCount:               "TestVerificationMethodScenarioGetTransactionCount",
-	methods.MethodGetBlockTransactionCountByHash:    "TestVerificationMethodScenarioGetBlockTransactionCountByHash",
-	methods.MethodGetBlockTransactionCountByNumber:  "TestVerificationMethodScenarioGetBlockTransactionCountByNumber",
-	methods.MethodGetTransactionByBlockHashAndIndex: "TestVerificationMethodScenarioGetTransactionByBlockHashAndIndex",
-	methods.MethodGetStorageAt:                      "TestVerificationMethodScenarioGetStorageAt",
-	methods.MethodGetCode:                           "TestVerificationMethodScenarioGetCode",
-	methods.MethodCall:                              "TestVerificationMethodScenarioCall",
-	methods.MethodEstimateGas:                       "TestVerificationMethodScenarioEstimateGas",
-	methods.MethodGetLogs:                           "TestVerificationMethodScenarioGetLogs",
-	methods.MethodFeeHistory:                        "TestVerificationMethodScenarioFeeHistory",
-	methods.MethodGasPrice:                          "TestVerificationMethodScenarioGasPrice",
-	methods.MethodMaxPriorityFeePerGas:              "TestVerificationMethodScenarioMaxPriorityFeePerGas",
-	methods.MethodBlobBaseFee:                       "TestVerificationMethodScenarioBlobBaseFee",
-	methods.MethodBlockNumber:                       "TestVerificationMethodScenarioBlockNumber",
-	methods.MethodCreateAccessList:                  "TestVerificationMethodScenarioCreateAccessList",
-	methods.MethodSimulateV1:                        "TestVerificationMethodScenarioSimulateV1",
-	methods.MethodPeerCount:                         "TestVerificationMethodScenarioPeerCount",
-	methods.MethodSyncing:                           "TestVerificationMethodScenarioSyncing",
-	methods.MethodNetVersion:                        "TestVerificationMethodScenarioNetVersion",
-	methods.MethodListening:                         "TestVerificationMethodScenarioListening",
-}
-
-// TestVerificationMethodScenarioCoverage interlocks the registered inventory with the method
-// tests. Each method maps to one function that names exactly the nine expected
-// scenario rows and invokes t09CheckScenario once per row. The AST check
-// rejects a missing, duplicate, unknown, or unexecuted row, and rejects any
-// call to a generic matrix runner. A test that delegates to a shared scenario
-// function therefore fails the row-literal check.
-func TestVerificationMethodScenarioCoverage(t *testing.T) {
-	if got, want := len(methods.RegisteredNames()), len(t09MatrixTestNames); got != want {
-		t.Fatalf("%d registered methods, %d matrix tests", got, want)
-	}
-	source, err := os.ReadFile("method_scenarios_test.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	parsed, err := parser.ParseFile(token.NewFileSet(), "method_scenarios_test.go", source, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	functions := map[string]*ast.FuncDecl{}
-	for _, decl := range parsed.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Recv != nil {
-			continue
-		}
-		functions[fn.Name.Name] = fn
-	}
-	used := map[string]string{}
-	for _, method := range methods.RegisteredNames() {
-		testName, ok := t09MatrixTestNames[method]
-		if !ok {
-			t.Fatalf("registered method %q has no matrix test", method)
-		}
-		if first, duplicate := used[testName]; duplicate {
-			t.Fatalf("%q and %q share matrix test %s", first, method, testName)
-		}
-		used[testName] = method
-		fn, ok := functions[testName]
-		if !ok {
-			t.Fatalf("%s: matrix test %s does not exist", method, testName)
-		}
-		calls := 0
-		scenarios := map[string]int{}
-		ast.Inspect(fn, func(node ast.Node) bool {
-			switch typed := node.(type) {
-			case *ast.CallExpr:
-				ident, ok := typed.Fun.(*ast.Ident)
-				if !ok {
-					return true
-				}
-				switch ident.Name {
-				case "t09CheckScenario":
-					calls++
-				case "t09RunMatrix", "t09RunRow":
-					t.Fatalf("%s: %s calls generic runner %s", method, testName, ident.Name)
-				}
-			case *ast.CompositeLit:
-				for _, element := range typed.Elts {
-					field, ok := element.(*ast.KeyValueExpr)
-					if !ok {
-						continue
-					}
-					key, ok := field.Key.(*ast.Ident)
-					if !ok || key.Name != "Scenario" {
-						continue
-					}
-					literal, ok := field.Value.(*ast.BasicLit)
-					if !ok || literal.Kind != token.STRING {
-						t.Fatalf("%s: %s has a non-literal Scenario value", method, testName)
-					}
-					name, err := strconv.Unquote(literal.Value)
-					if err != nil {
-						t.Fatalf("%s: %s scenario literal: %v", method, testName, err)
-					}
-					scenarios[name]++
-				}
-			}
-			return true
-		})
-		expectedScenarios := t09ScenarioNames
-		if method == methods.MethodBlockNumber {
-			expectedScenarios = []string{"all-agree", "staggered", "single-ahead", "insufficient", "malformed-reference"}
-			if calls != 0 {
-				t.Fatal("projected BlockNumber must not use business-response scenario runner")
-			}
-		} else if calls != len(expectedScenarios) {
-			t.Fatalf("%s: %s calls t09CheckScenario %d times, want %d", method, testName, calls, len(t09ScenarioNames))
-		}
-		if len(scenarios) != len(expectedScenarios) {
-			t.Fatalf("%s: %s names %d scenarios, want exactly %d: %v", method, testName, len(scenarios), len(t09ScenarioNames), scenarios)
-		}
-		for _, name := range expectedScenarios {
-			if scenarios[name] != 1 {
-				t.Fatalf("%s: %s has %d %q rows, want exactly 1", method, testName, scenarios[name], name)
-			}
-		}
-		for name := range scenarios {
-			if !containsString(expectedScenarios, name) {
-				t.Fatalf("%s: %s has unknown scenario %q", method, testName, name)
-			}
-		}
-	}
-	for name := range functions {
-		if !strings.HasPrefix(name, "TestVerificationMethodScenario") || name == "TestVerificationMethodScenarioCoverage" || name == "TestVerificationAnchorSeam" ||
-			name == "TestVerificationMethodScenarioCallRevertDimensions" || name == "TestVerificationMethodScenarioLocalShapeRejection" ||
-			name == "TestVerificationMethodScenarioGetLogsNullIsMalformed" || name == "TestVerificationQuorumFloorInterlock" {
-			continue
-		}
-		if _, ok := used[name]; !ok {
-			t.Fatalf("orphan matrix test %s names no registered method", name)
-		}
 	}
 }

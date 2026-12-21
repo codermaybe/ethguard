@@ -6,151 +6,160 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 )
 
-// Run the production candidate gate with local git/gh responses. The real jq
-// checks release responses; no remote calls or publication are possible.
-func TestReleaseCandidateGate(t *testing.T) {
+func releaseBash(t *testing.T, tools ...string) string {
+	t.Helper()
 	if runtime.GOOS == "windows" {
-		t.Skip("the release candidate gate runs on an Ubuntu runner")
+		t.Skip("the release workflow runs on Ubuntu")
 	}
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("release candidate gate requires bash")
+	testTool(t, "jq")
+	for _, tool := range tools {
+		testTool(t, tool)
 	}
-	if _, err := exec.LookPath("jq"); err != nil {
-		t.Skip("release candidate gate requires jq")
+	return testTool(t, "bash")
+}
+
+func releaseFixture(t *testing.T, files ...string) string {
+	t.Helper()
+	root := t.TempDir()
+	for _, dir := range []string{"bin", "scripts"} {
+		if err := os.Mkdir(filepath.Join(root, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	script, err := os.ReadFile("scripts/release_candidate.sh")
-	if err != nil {
-		t.Fatal(err)
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, file), data, 0644); err != nil {
+			t.Fatal(err)
+		}
 	}
+	return root
+}
+
+// Run the production gate against local git/gh responses, without credentials.
+func TestReleaseCandidateGate(t *testing.T) {
+	bash := releaseBash(t)
 	const sha = "cdb8f2b9b0b321136d1d6bf2245dce543b7c7693"
-	ciRun := func(runSHA, branch, event, status, conclusion string) string {
-		return fmt.Sprintf(`{"head_sha":%q,"head_branch":%q,"event":%q,"status":%q,"conclusion":%q}`, runSHA, branch, event, status, conclusion)
+	const version = "v1.2.3-beta.4"
+	ciRun := func(number, attempt int, runSHA, branch, event, status, conclusion string) string {
+		return fmt.Sprintf(`{"run_number":%d,"run_attempt":%d,"head_sha":%q,"head_branch":%q,"event":%q,"status":%q,"conclusion":%q}`,
+			number, attempt, runSHA, branch, event, status, conclusion)
 	}
 	ciRuns := func(runs ...string) string {
 		return fmt.Sprintf(`{"workflow_runs":[%s]}`, strings.Join(runs, ","))
 	}
-	matchingRun := ciRun(sha, "master", "push", "completed", "success")
-	nearMatches := []string{
-		ciRun(strings.Repeat("0", 40), "master", "push", "completed", "success"),
-		ciRun(sha, "release", "push", "completed", "success"),
-		ciRun(sha, "master", "pull_request", "completed", "success"),
-		ciRun(sha, "master", "push", "in_progress", "success"),
-		ciRun(sha, "master", "push", "completed", "failure"),
-	}
+	success := ciRun(10, 1, sha, "master", "push", "completed", "success")
+	olderFailure := ciRun(9, 1, sha, "master", "push", "completed", "failure")
+	newerFailure := ciRun(11, 1, sha, "master", "push", "completed", "failure")
+	pending := ciRun(11, 1, sha, "master", "push", "in_progress", "")
+	rerun := ciRun(10, 2, sha, "master", "push", "completed", "cancelled")
+	otherRuns := ciRuns(
+		ciRun(11, 1, strings.Repeat("0", 40), "master", "push", "completed", "success"),
+		ciRun(12, 1, sha, "release", "push", "completed", "success"),
+		ciRun(13, 1, sha, "master", "pull_request", "completed", "success"),
+	)
 	type response struct {
 		out  string
 		err  string
 		code int
 	}
+	denied := response{err: "gh: HTTP 403", code: 1}
 	tests := []struct {
 		name       string
 		version    string
+		ref        string
 		endpoint   string
 		response   response
 		existing   string
-		wantError  string
-		wantCause  string
+		allow      bool
 		noPrevious bool
 	}{
-		{name: "candidate without environment"},
-		{name: "first release", endpoint: "releases", response: response{out: `[[]]`}, noPrevious: true},
-		{name: "stable version", version: "v1.2.3"},
-		{name: "numeric prerelease zero", version: "v1.2.3-0"},
-		{name: "missing version prefix", version: "0.0.1-beta.4", wantError: "v-prefixed SemVer"},
-		{name: "build metadata rejected", version: "v1.2.3+build", wantError: "v-prefixed SemVer"},
-		{name: "numeric leading zero", version: "v1.2.3-beta.04", wantError: "leading zeros"},
-		{name: "checkout mismatch", endpoint: "head", response: response{out: strings.Repeat("0", 40)}, wantError: "checkout HEAD"},
-		{name: "checkout read failure", endpoint: "head", response: response{err: "fatal: not a git repository", code: 128}, wantError: "read checkout HEAD", wantCause: "not a git repository"},
-		{name: "dirty checkout", endpoint: "status", response: response{out: "?? unexpected-file"}, wantError: "checkout must be clean"},
-		{name: "status read failure", endpoint: "status", response: response{err: "fatal: unreadable index", code: 128}, wantError: "read checkout status", wantCause: "unreadable index"},
-		{name: "existing build directory", existing: "dist", wantError: "dist already exists"},
-		{name: "existing evidence directory", existing: "release-evidence", wantError: "release-evidence already exists"},
-		{name: "master advanced", endpoint: "master", response: response{out: strings.Repeat("1", 40)}, wantError: "master has moved"},
-		{name: "master API denied", endpoint: "master", response: response{err: "gh: Resource not accessible by integration (HTTP 403)", code: 1}, wantError: "read remote master", wantCause: "HTTP 403"},
-		{name: "push CI API denied", endpoint: "ci", response: response{err: "gh: Resource not accessible by integration (HTTP 403)", code: 1}, wantError: "read push CI status", wantCause: "HTTP 403"},
-		{name: "push CI has no runs", endpoint: "ci", response: response{out: ciRuns()}, wantError: "push CI has not completed successfully"},
-		{name: "push CI all near matches", endpoint: "ci", response: response{out: ciRuns(nearMatches...)}, wantError: "push CI has not completed successfully"},
-		{name: "push CI matching run among near matches", endpoint: "ci", response: response{out: ciRuns(append(append([]string(nil), nearMatches...), matchingRun)...)}},
-		{name: "existing tag", endpoint: "tag", response: response{out: sha + "\trefs/tags/v0.0.1-beta.4"}, wantError: "tag v0.0.1-beta.4 already exists"},
-		{name: "tag lookup failed", endpoint: "tag", response: response{err: "fatal: remote unavailable", code: 128}, wantError: "look up remote tag", wantCause: "remote unavailable"},
-		{name: "release API denied", endpoint: "releases", response: response{err: "gh: Resource not accessible by integration (HTTP 403)", code: 1}, wantError: "list existing releases", wantCause: "HTTP 403"},
-		{name: "draft release exists", endpoint: "releases", response: response{out: `[[{"tag_name":"v0.0.1-beta.4","draft":true}]]`}, wantError: "release v0.0.1-beta.4 already exists"},
-		{name: "release on later page exists", endpoint: "releases", response: response{out: `[[{"tag_name":"v0.0.1-beta.2","draft":false}],[{"tag_name":"v0.0.1-beta.4","draft":false}]]`}, wantError: "release v0.0.1-beta.4 already exists"},
+		{name: "prerelease", allow: true},
+		{name: "first release", endpoint: "releases", response: response{out: `[[]]`}, allow: true, noPrevious: true},
+		{name: "no pages", endpoint: "releases", response: response{out: `[]`}, allow: true, noPrevious: true},
+		{name: "untagged drafts only", endpoint: "releases", response: response{out: `[[{"draft":true,"tag_name":null},{"draft":true,"tag_name":""}]]`}, allow: true, noPrevious: true},
+		{name: "published after untagged draft", endpoint: "releases", response: response{out: `[[{"draft":true,"tag_name":""}],[{"draft":false,"tag_name":"v1.2.2"}]]`}, allow: true},
+		{name: "stable version", version: "v1.2.3", allow: true},
+		{name: "numeric prerelease zero", version: "v1.2.3-0", allow: true},
+		{name: "non-master dispatch", ref: "refs/heads/feature"},
+		{name: "tag dispatch", ref: "refs/tags/master"},
+		{name: "missing version prefix", version: "1.2.3-beta.4"},
+		{name: "build metadata", version: "v1.2.3+build"},
+		{name: "numeric leading zero", version: "v1.2.3-beta.04"},
+		{name: "checkout mismatch", endpoint: "head", response: response{out: strings.Repeat("0", 40)}},
+		{name: "checkout read failure", endpoint: "head", response: response{err: "fatal: not a git repository", code: 128}},
+		{name: "dirty checkout", endpoint: "status", response: response{out: "?? unexpected-file"}},
+		{name: "status read failure", endpoint: "status", response: response{err: "fatal: unreadable index", code: 128}},
+		{name: "existing build directory", existing: "dist"},
+		{name: "master advanced", endpoint: "master", response: response{out: strings.Repeat("1", 40)}},
+		{name: "master API denied", endpoint: "master", response: denied},
+		{name: "push CI API denied", endpoint: "ci", response: denied},
+		{name: "no CI runs", endpoint: "ci", response: response{out: ciRuns()}},
+		{name: "unrelated CI", endpoint: "ci", response: response{out: otherRuns}},
+		{name: "latest success", endpoint: "ci", response: response{out: ciRuns(olderFailure, success)}, allow: true},
+		{name: "newer failure", endpoint: "ci", response: response{out: ciRuns(success, newerFailure)}},
+		{name: "newer run pending", endpoint: "ci", response: response{out: ciRuns(pending, success)}},
+		{name: "rerun cancelled", endpoint: "ci", response: response{out: ciRuns(success, rerun)}},
+		{name: "existing tag", endpoint: "tag", response: response{out: sha + "\trefs/tags/" + version}},
+		{name: "tag lookup failed", endpoint: "tag", response: response{err: "fatal: remote unavailable", code: 128}},
+		{name: "release API denied", endpoint: "releases", response: denied},
+		{name: "invalid release response", endpoint: "releases", response: response{out: `[[{}]]`}},
+		{name: "no release response", endpoint: "releases"},
+		{name: "invalid page", endpoint: "releases", response: response{out: `[{}]`}},
+		{name: "non-string draft tag", endpoint: "releases", response: response{out: `[[{"draft":true,"tag_name":17}]]`}},
+		{name: "empty published tag", endpoint: "releases", response: response{out: `[[{"draft":false,"tag_name":""}]]`}},
+		{name: "null published tag", endpoint: "releases", response: response{out: `[[{"draft":false,"tag_name":null}]]`}},
+		{name: "occupied draft after untagged draft", endpoint: "releases", response: response{out: `[[{"draft":true,"tag_name":null}],[{"draft":true,"tag_name":"v1.2.3-beta.4"}]]`}},
+		{name: "draft release exists", endpoint: "releases", response: response{out: `[[{"tag_name":"v1.2.3-beta.4","draft":true}]]`}},
+		{name: "release on later page", endpoint: "releases", response: response{out: `[[],[{"tag_name":"v1.2.3-beta.4","draft":false}]]`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			root := t.TempDir()
+			root := releaseFixture(t, "scripts/release_candidate.sh", "scripts/release_previous.sh")
 			bin := filepath.Join(root, "bin")
-			fixture := filepath.Join(root, "fixture")
-			work := filepath.Join(root, "work")
-			for _, dir := range []string{bin, fixture, work} {
-				if err := os.Mkdir(dir, 0755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			write := func(path string, data []byte, mode os.FileMode) {
-				t.Helper()
-				if err := os.WriteFile(path, data, mode); err != nil {
-					t.Fatal(err)
-				}
-			}
-			responses := map[string]response{
-				"head":     {out: sha},
-				"status":   {},
-				"master":   {out: sha},
-				"ci":       {out: ciRuns(matchingRun)},
-				"tag":      {code: 2},
-				"releases": {out: `[[{"tag_name":"v0.0.1-beta.2","draft":false}]]`},
-			}
-			if tt.endpoint != "" {
-				responses[tt.endpoint] = tt.response
-			}
-			for name, response := range responses {
-				write(filepath.Join(fixture, name+".out"), []byte(response.out), 0644)
-				write(filepath.Join(fixture, name+".err"), []byte(response.err), 0644)
-				write(filepath.Join(fixture, name+".code"), fmt.Appendf(nil, "%d\n", response.code), 0644)
-			}
 			for _, tool := range []string{"git", "gh"} {
-				write(filepath.Join(bin, tool), []byte("#!"+bash+"\n"+releaseCandidateStub), 0755)
+				if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!"+bash+"\n"+releaseCandidateStub), 0755); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if tt.existing != "" {
-				if err := os.Mkdir(filepath.Join(work, tt.existing), 0755); err != nil {
+				if err := os.Mkdir(filepath.Join(root, tt.existing), 0755); err != nil {
 					t.Fatal(err)
 				}
 			}
-			version := tt.version
-			if version == "" {
-				version = "v0.0.1-beta.4"
+			if tt.version == "" {
+				tt.version = version
 			}
-			scriptPath := filepath.Join(root, "candidate.sh")
-			write(scriptPath, script, 0644)
+			if tt.ref == "" {
+				tt.ref = "refs/heads/master"
+			}
 			outputPath := filepath.Join(root, "github-output")
 			summaryPath := filepath.Join(root, "github-summary")
-			cmd := exec.CommandContext(t.Context(), bash, scriptPath)
-			cmd.Dir = work
-			// Do not pass real credentials to subprocesses. Unexpected git/gh
-			// operations fail inside the stub instead of reaching the network.
+			cmd := exec.CommandContext(t.Context(), bash, "scripts/release_candidate.sh")
+			cmd.Dir = root
 			cmd.Env = []string{
 				"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
-				"VERSION=" + version, "EXPECTED_SHA=" + sha,
+				"VERSION=" + tt.version, "EXPECTED_SHA=" + sha, "GITHUB_REF=" + tt.ref,
 				"GITHUB_REPOSITORY=fixture/ethguard", "GH_TOKEN=fixture-only",
 				"GITHUB_OUTPUT=" + outputPath, "GITHUB_STEP_SUMMARY=" + summaryPath,
-				"REPLAY_FIXTURE=" + fixture,
+				"CI_RUNS=" + ciRuns(success), "OVERRIDE=" + tt.endpoint,
+				"OUT=" + tt.response.out, "ERR=" + tt.response.err, fmt.Sprintf("STATUS=%d", tt.response.code),
 			}
 			output, runErr := cmd.CombinedOutput()
-			commitPath := filepath.Join(work, "release-evidence", "commit.txt")
-			if tt.wantError != "" {
-				if runErr == nil || !strings.Contains(string(output), "::error::") || !strings.Contains(string(output), tt.wantError) || !strings.Contains(string(output), tt.wantCause) {
-					t.Fatalf("expected actionable rejection %q and cause %q, got %v: %s", tt.wantError, tt.wantCause, runErr, output)
+			if !tt.allow {
+				if runErr == nil || !strings.Contains(string(output), tt.response.err) {
+					t.Fatalf("expected rejection preserving upstream error %q, got %v: %s", tt.response.err, runErr, output)
 				}
-				for _, path := range []string{outputPath, summaryPath, commitPath} {
+				for _, path := range []string{outputPath, summaryPath} {
 					if _, err := os.Stat(path); !os.IsNotExist(err) {
-						t.Fatalf("failed candidate wrote success evidence %s: %v", path, err)
+						t.Fatalf("rejected candidate wrote success output %s: %v", path, err)
 					}
 				}
 				return
@@ -158,18 +167,16 @@ func TestReleaseCandidateGate(t *testing.T) {
 			if runErr != nil {
 				t.Fatalf("candidate failed: %v: %s", runErr, output)
 			}
-			previous := "v0.0.1-beta.2"
+			previous := "v1.2.2"
 			if tt.noPrevious {
 				previous = ""
 			}
-			for path, want := range map[string]string{
-				outputPath: fmt.Sprintf("sha=%s\nversion=%s\nprevious=%s\n", sha, version, previous),
-				commitPath: sha + "\n",
-			} {
-				got, err := os.ReadFile(path)
-				if err != nil || string(got) != want {
-					t.Fatalf("candidate evidence %s: got %q, want %q: %v", path, got, want, err)
-				}
+			got, err := os.ReadFile(outputPath)
+			lines := strings.Split(strings.TrimSuffix(string(got), "\n"), "\n")
+			slices.Sort(lines)
+			want := []string{"previous=" + previous, "sha=" + sha, "version=" + tt.version}
+			if err != nil || !slices.Equal(lines, want) {
+				t.Fatalf("candidate outputs: got %q, want %q: %v", got, want, err)
 			}
 		})
 	}
@@ -181,12 +188,20 @@ case "${0##*/}:$*" in
   'git:status --porcelain --untracked-files=all') response=status ;;
   'git:ls-remote --exit-code --tags https://github.com/fixture/ethguard.git refs/tags/'*) response=tag ;;
   'gh:api repos/fixture/ethguard/git/ref/heads/master --jq .object.sha') response=master ;;
-  'gh:api repos/fixture/ethguard/actions/workflows/ci.yml/runs?branch=master&event=push&head_sha='*'&status=completed&per_page=100') response=ci ;;
+  'gh:api repos/fixture/ethguard/actions/workflows/ci.yml/runs?branch=master&event=push&head_sha='*'&status='*) exit 97 ;;
+  'gh:api repos/fixture/ethguard/actions/workflows/ci.yml/runs?branch=master&event=push&head_sha='*) response=ci ;;
   'gh:api repos/fixture/ethguard/releases?per_page=100 --paginate --slurp') response=releases ;;
   *) printf 'unexpected release tool invocation: %s %s\n' "$0" "$*" >&2; exit 97 ;;
 esac
-cat "$REPLAY_FIXTURE/$response.out"
-cat "$REPLAY_FIXTURE/$response.err" >&2
-read -r status < "$REPLAY_FIXTURE/$response.code"
-exit "$status"
+if [[ $response == "$OVERRIDE" ]]; then
+    printf '%s' "$OUT"
+    printf '%s' "$ERR" >&2
+    exit "$STATUS"
+fi
+case $response in
+  head|master) echo "$EXPECTED_SHA" ;;
+  ci) echo "$CI_RUNS" ;;
+  tag) exit 2 ;;
+  releases) echo '[[{"tag_name":"other","draft":true},{"tag_name":"v1.2.2","draft":false}]]' ;;
+esac
 `

@@ -1,0 +1,69 @@
+name: maintenance
+
+on:
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: bash scripts/ci_check.sh fuzz
+      - name: retain regression inputs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: fuzz-corpus-${{ github.run_id }}-${{ github.run_attempt }}
+          path: internal/**/testdata/fuzz/**
+          if-no-files-found: ignore
+          retention-days: 14
+
+  coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: bash scripts/ci_check.sh coverage
+      - uses: actions/upload-artifact@v7
+        with:
+          name: coverage
+          path: ${{ runner.temp }}/coverage-cross.out
+          if-no-files-found: error
+          retention-days: 7
+
+  stress:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: bash scripts/ci_check.sh stress
+
+  deadcode:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/cache-tools
+      - name: collect report-only deadcode inventory
+        run: bash scripts/ci_check.sh deadcode > "${RUNNER_TEMP}/deadcode.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: deadcode-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/deadcode.txt
+          if-no-files-found: error
+          retention-days: 14

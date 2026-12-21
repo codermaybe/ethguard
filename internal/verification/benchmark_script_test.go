@@ -9,21 +9,25 @@ import (
 	"testing"
 )
 
+func testTool(t *testing.T, name string) string {
+	t.Helper()
+	path, err := exec.LookPath(name)
+	if err != nil {
+		if os.Getenv("ETHGUARD_REQUIRE_COMPLETE") == "1" {
+			t.Fatal(err)
+		}
+		t.Skip(err)
+	}
+	return path
+}
+
 func TestProtocolBenchmarkInputGate(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the benchmark runner uses bash and sha256sum on Linux")
 	}
-	bash, err := exec.LookPath("bash")
-	if err != nil {
-		t.Skip("benchmark runner requires bash")
-	}
-	git, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("benchmark input gate requires git")
-	}
-	if _, err := exec.LookPath("sha256sum"); err != nil {
-		t.Skip("benchmark runner requires sha256sum")
-	}
+	bash := testTool(t, "bash")
+	git := testTool(t, "git")
+	testTool(t, "sha256sum")
 	script, err := os.ReadFile("scripts/bench_protocol.sh")
 	if err != nil {
 		t.Fatal(err)

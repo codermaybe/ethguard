@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Unused SemVer tag, e.g. v0.0.1-beta.6 (published as GitHub Latest)'
+        description: 'Unused v-prefixed SemVer tag (published as GitHub Latest)'
         type: string
         required: true
 
@@ -19,7 +19,6 @@ concurrency:
 jobs:
   prepare:
     name: validate and prepare exact commit
-    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -28,197 +27,125 @@ jobs:
     outputs:
       sha: ${{ steps.candidate.outputs.sha }}
       version: ${{ steps.candidate.outputs.version }}
+      artifact_id: ${{ steps.assets.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.11"
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          distribution: goreleaser
-          version: v2.20.0
-          install-only: true
-      - name: validate release candidate
+      - uses: ./.github/actions/cache-tools
+      - run: bash scripts/ci_tools.sh goreleaser
+      - name: validate master dispatch and release candidate
         id: candidate
         env:
           VERSION: ${{ inputs.version }}
           EXPECTED_SHA: ${{ github.sha }}
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/release_candidate.sh
-      - name: full quality gate
-        env:
-          VERSION: ${{ steps.candidate.outputs.version }}
-        run: |
-          set -euo pipefail
-          # Keep the live log outside specsync's snapshot, even on a failed gate.
-          trap 'mv -- "${RUNNER_TEMP}/preflight.log" release-evidence/' EXIT
-          bash ./scripts/release_check.sh 2>&1 | tee "${RUNNER_TEMP}/preflight.log"
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
       - name: public API report
         env:
           PREVIOUS: ${{ steps.candidate.outputs.previous }}
         run: |
           set -euo pipefail
-          if [ -n "$PREVIOUS" ]; then
-            bash ./scripts/release_api_diff.sh "$PREVIOUS"
+          if [[ -n $PREVIOUS ]]; then
+            bash scripts/release_api_diff.sh "$PREVIOUS" >> "$GITHUB_STEP_SUMMARY"
           else
-            echo 'First published release: no previous public API baseline.' > release-evidence/api-diff.txt
+            echo 'First published release: no previous public API baseline.' >> "$GITHUB_STEP_SUMMARY"
           fi
-          cat release-evidence/api-diff.txt >> "$GITHUB_STEP_SUMMARY"
-      - name: fuzz sprint (jsonsafe)
-        run: |
-          set -euo pipefail
-          # Go 1.26 duration deadlines can fail spuriously: golang/go#75804.
-          go test -race -fuzz=FuzzValidate -fuzztime=1000000x -parallel=2 -timeout=10m ./internal/jsonsafe/ 2>&1 | tee release-evidence/fuzz-jsonsafe.log
-      - name: fuzz sprint (wire)
-        run: |
-          set -euo pipefail
-          go test -race -fuzz=FuzzNormalize -fuzztime=1000000x -parallel=2 -timeout=10m ./internal/rpcschema/codec/ 2>&1 | tee release-evidence/fuzz-wire.log
-      - name: build and verify release payload
-        run: |
-          set -euo pipefail
-          bash ./scripts/release_build.sh --keep-artifacts 2>&1 | tee release-evidence/build.log
-          files=(checksums.sha256)
-          while read -r _digest filename; do
-            files+=("${filename#\*}")
-          done < dist/checksums.sha256
-          tar -cf release-evidence/payload.tar -C dist "${files[@]}"
-      - name: freeze manifest and release notes
-        env:
-          VERSION: ${{ steps.candidate.outputs.version }}
-          SHA: ${{ steps.candidate.outputs.sha }}
-          PREVIOUS: ${{ steps.candidate.outputs.previous }}
-        run: |
-          set -euo pipefail
-          printf '# %s\n\nCommit: %s\n\n## Changes\n\n' "$VERSION" "\`$SHA\`" > release-evidence/notes.md
-          range="$SHA"
-          if [ -n "$PREVIOUS" ]; then range="$PREVIOUS..$SHA"; fi
-          git log --format='- %s (%h)' "$range" >> release-evidence/notes.md
-          if [[ "$VERSION" == *-* ]]; then
-            printf '\n## Compatibility boundary\n\nExperimental API with breaking changes. Requires Go 1.26.12.\nSimulateV1 accepts the generated ethapi.SimulateV1Request payload and ethapi.SimulateBlockReference base (nil resolves latest); per-method simulation semantics and real provider evidence remain follow-up verification, not type migration. Public CallMsg, FeeHistory, AccessListResult, and SyncProgress use generated ethapi types with breaking Go signature and field changes. SyncProgress provider counters remain in auxiliary and raw source evidence; the generated type has no Done method. Receipt results now require from/effectiveGasPrice, validate byte type, and preserve nullable-address presence; malformed sources remain in the fixed denominator. Other return-shape and external-evidence gaps remain in the compatibility contracts.\nSee the API difference report in the prepared workflow artifact before upgrading.\n' >> release-evidence/notes.md
-            printf '\nPublic evidence names migrate from Uncertain/WithUncertain to SourceEvidence/WithSourceEvidence (CapturedField and CapturedResponse). SourceStatus.State becomes Activity; it summarizes historical observations, not connection readiness. Subscription SourceSession/SessionGate and ObjectSupplier.Session become SourceEpoch/EpochGate and ObjectSupplier.Epoch; an epoch identifies one source attempt within one Head subscription, not a socket or a cross-subscription generation. Related public subscription event names use Epoch. Multi-source read cancellation preserves context.Canceled or context.DeadlineExceeded alongside a custom cause; caller cancellation and Client.Close retain first-cancellation ownership, and majority-completion cancellation does not penalize unfinished sources.\n' >> release-evidence/notes.md
-          fi
-          payload_sha="$(sha256sum release-evidence/payload.tar)"
-          payload_sha="${payload_sha%% *}"
-          jq -n --arg version "$VERSION" --arg sha "$SHA" --arg previous "$PREVIOUS" --arg payload "$payload_sha" --arg run "$GITHUB_RUN_ID" \
-            '{schema:1,version:$version,commit:$sha,previous:$previous,payload_sha256:$payload,run_id:$run,goreleaser:"2.20.0"}' > release-evidence/manifest.json
-          (
-            cd release-evidence
-            sha256sum manifest.json payload.tar api-diff.txt notes.md > evidence.sha256
-          )
-          cat release-evidence/manifest.json >> "$GITHUB_STEP_SUMMARY"
-      - name: archive candidate and diagnostics
-        if: always()
-        uses: actions/upload-artifact@v7
+      - name: focused race fuzzing
+        run: bash scripts/ci_check.sh release-fuzz
+      - name: build, smoke and verify release assets
+        run: bash scripts/release_build.sh --keep-artifacts
+      - uses: actions/upload-artifact@v7
+        id: assets
         with:
           name: release-candidate-${{ github.run_id }}-${{ github.run_attempt }}
-          path: release-evidence/
-          if-no-files-found: warn
+          path: dist/assets/
+          if-no-files-found: error
           retention-days: 14
-      - name: archive failed build diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-build-failure-${{ github.run_id }}-${{ github.run_attempt }}
-          path: dist/
-          if-no-files-found: ignore
-          retention-days: 14
-      - name: clean successful preparation
-        if: success()
-        run: rm -rf -- dist release-evidence
 
   publish:
-    name: publish verified payload
+    name: publish verified assets
     needs: prepare
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      SHA: ${{ needs.prepare.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ needs.prepare.outputs.sha }}
+          ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
+      - name: bind the artifact to the authorized dispatch
+        env:
+          DISPATCH_VERSION: ${{ inputs.version }}
+          ARTIFACT_ID: ${{ needs.prepare.outputs.artifact_id }}
+        run: |
+          set -euo pipefail
+          [[ $GITHUB_REF == refs/heads/master && $SHA == "$GITHUB_SHA" && $SHA == "$(git rev-parse HEAD)" ]]
+          [[ -n $VERSION && $VERSION == "$DISPATCH_VERSION" && $ARTIFACT_ID =~ ^[1-9][0-9]*$ ]]
+          [[ ! -e dist && ! -L dist ]]
+      # Do not restore build or executable caches in the write-enabled job.
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
       - uses: actions/download-artifact@v8
         with:
-          name: release-candidate-${{ github.run_id }}-${{ github.run_attempt }}
-          path: candidate/release-evidence
-      - name: verify prepared evidence
-        env:
-          VERSION: ${{ needs.prepare.outputs.version }}
-          SHA: ${{ needs.prepare.outputs.sha }}
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SHA"
-          cd candidate/release-evidence
-          sha256sum -c evidence.sha256
-          jq -e --arg version "$VERSION" --arg sha "$SHA" --arg run "$GITHUB_RUN_ID" \
-            '.schema == 1 and .version == $version and .commit == $sha and .run_id == $run' manifest.json
-          printf '%s  payload.tar\n' "$(jq -r .payload_sha256 manifest.json)" | sha256sum -c -
-          cd ../..
-          test ! -e dist
-          mkdir dist
-          tar -xf candidate/release-evidence/payload.tar -C dist
-          bash ./scripts/release_build.sh --verify-artifacts
-      - name: create immutable tag and draft release
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          digest-mismatch: error
+          merge-multiple: true
+          path: dist/assets
+      - name: verify exact asset set without executing binaries
+        run: bash scripts/release_build.sh --verify-artifacts
+      - name: check drafts and create annotated tag and draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-          SHA: ${{ needs.prepare.outputs.sha }}
         run: |
           set -euo pipefail
-          tag_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/tags" --method POST -f "tag=$VERSION" -f "object=$SHA" -f type=commit \
-            -f "message=Release $VERSION; verified commit $SHA; workflow $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .sha)"
+          previous=$(bash scripts/release_previous.sh)
+          range=$SHA
+          if [[ -n $previous ]]; then range="$previous..$SHA"; fi
+          {
+            printf '# %s\n\nCommit: %s\n\n## Changes\n\n' "$VERSION" "$SHA"
+            git log --format='- %s (%h)' --end-of-options "$range" --
+          } > "$RUNNER_TEMP/notes.md"
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/tags" --method POST -f "tag=$VERSION" -f "object=$SHA" -f type=commit \
+            -f "message=Release $VERSION; verified commit $SHA; workflow $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .sha)
           gh api "repos/$GITHUB_REPOSITORY/git/refs" --method POST -f "ref=refs/tags/$VERSION" -f "sha=$tag_sha"
-          gh release create "$VERSION" --verify-tag --draft --title "$VERSION" --notes-file candidate/release-evidence/notes.md
-          gh release upload "$VERSION" dist/*
-      - name: verify uploaded payload and publish
+          gh release create "$VERSION" --verify-tag --draft --title "$VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+      - name: upload and verify draft assets
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.prepare.outputs.version }}
+        run: bash scripts/release_upload.sh
+      - name: publish and verify Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          expected_assets=$(( $(wc -l < dist/checksums.sha256) + 1 ))
-          test "$(gh release view "$VERSION" --json assets --jq '.assets | length')" -eq "$expected_assets"
-          mkdir candidate/download
-          gh release download "$VERSION" --dir candidate/download
-          cmp dist/checksums.sha256 candidate/download/checksums.sha256
-          (
-            cd candidate/download
-            sha256sum -c checksums.sha256
-          )
           gh release edit "$VERSION" --draft=false --prerelease=false --latest
           # Without a tag, gh reads the repository's Latest release.
-          gh release view --json tagName,isDraft,isPrerelease,url > candidate/published.json
-          jq -e --arg version "$VERSION" \
-            '.tagName == $version and .isDraft == false and .isPrerelease == false' candidate/published.json
-          cat candidate/published.json >> "$GITHUB_STEP_SUMMARY"
+          gh release view --json tagName,isDraft,isPrerelease,url | jq -e --arg version "$VERSION" '
+            select(.tagName == $version and .isDraft == false and .isPrerelease == false)
+          ' >> "$GITHUB_STEP_SUMMARY"
       - name: request Go module indexing
         working-directory: ${{ runner.temp }}
         env:
-          VERSION: ${{ needs.prepare.outputs.version }}
           GOPROXY: https://proxy.golang.org
+          GOTOOLCHAIN: local
         run: |
           module=github.com/codermaybe/ethguard
           if ! timeout 60s go list -m "$module@$VERSION"; then
             echo "::warning::Release published. Retry indexing with: GOPROXY=$GOPROXY go list -m $module@$VERSION"
           fi
-      - name: preserve publish diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: release-publish-failure-${{ github.run_id }}-${{ github.run_attempt }}
-          path: candidate/
-          retention-days: 14
-      - name: clean successful publication
-        if: success()
-        run: rm -rf -- dist candidate
 
   canary:
     name: independent live observation

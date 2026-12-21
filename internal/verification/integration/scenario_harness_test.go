@@ -8,21 +8,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
-
 	"github.com/codermaybe/ethguard"
+	"github.com/codermaybe/ethguard/internal/rpccall/adjudication"
 	"github.com/codermaybe/ethguard/internal/rpccall/methods"
 	"github.com/codermaybe/ethguard/rpc"
 )
 
-// T09.1 fixes one basis for every registered method (N=5, H=2, Q=3). Each
-// method test names its nine scenario rows and calls t09CheckScenario once per
-// row. The helper below executes exactly the row it is given: it has no row
-// list, no method dispatch, and no scenario loop. It does not infer status,
-// membership, or thresholds from the method's resolver, so a wrong row fails
-// at the row's own method name. Scenario coverage and the registered-method
-// inventory are checked in both directions.
-
+// Business-response cases use one basis (N=5, H=2, Q=3). BlockNumber
+// projects a common reference and exercises the reference path instead.
 const (
 	t09MatrixN     = 5
 	t09MatrixFloor = 2
@@ -111,14 +104,30 @@ var t09ScenarioNames = []string{
 	"quorum-boundary",
 }
 
-// t09CheckScenario runs one row that the method test has named explicitly.
-// Scenario membership is enforced by TestVerificationMethodScenarioCoverage at the AST level;
-// this helper deliberately cannot decide which rows a method runs.
-func t09CheckScenario(t *testing.T, mc t09MethodCase, row t09Row) {
+type t09ScenarioSuite struct {
+	method    string
+	remaining map[string]bool
+}
+
+// Account for a row at dispatch so -run can still select individual subtests.
+func (s t09ScenarioSuite) run(t *testing.T, name string, check func(*testing.T)) {
 	t.Helper()
-	t.Run(row.Scenario, func(t *testing.T) {
-		t09RunScenarioRow(t, mc, row)
-	})
+	if !s.remaining[name] {
+		t.Errorf("duplicate or unexpected scenario %q", name)
+		return
+	}
+	delete(s.remaining, name)
+	t.Run(name, check)
+}
+
+func (s t09ScenarioSuite) runRows(t *testing.T, mc t09MethodCase, rows []t09Row) {
+	t.Helper()
+	mc.Method = s.method
+	for _, row := range rows {
+		s.run(t, row.Scenario, func(t *testing.T) {
+			t09RunScenarioRow(t, mc, row)
+		})
+	}
 }
 
 func t09RunScenarioRow(t *testing.T, mc t09MethodCase, row t09Row) {

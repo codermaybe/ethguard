@@ -6,81 +6,140 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"slices"
 	"strings"
 	"testing"
 )
 
-// Verify the actual read-only release gate with synthetic artifact bytes.
-// No build, publication, active dist directory or network is involved.
+// Exercise the read-only gate using the public download names, independently
+// of the format of the build configuration. None of the files are executable.
 func TestReleaseToolInventoryAndArtifactGate(t *testing.T) {
-	config, err := os.ReadFile(".goreleaser.yaml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	script, err := os.ReadFile("scripts/release_build.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	declaration := regexp.MustCompile(`readonly commands=\(([^)]+)\)`).FindSubmatch(script)
-	if len(declaration) != 2 {
-		t.Fatal("missing release command inventory")
-	}
-	commands := strings.Fields(string(declaration[1]))
-	ids := regexp.MustCompile(`(?m)^  - id: ([a-z]+)$`).FindAllSubmatch(config, -1)
-	builds := []string{}
-	for _, id := range ids {
-		if string(id[1]) != "binaries" {
-			builds = append(builds, string(id[1]))
+	bash := releaseBash(t, "sha256sum")
+	const target = "specsync_linux_arm64"
+	var checksums strings.Builder
+	var names []string
+	for _, command := range []string{"soak", "rpcsample", "shapeprobe", "specbundle", "specdiff", "specsync"} {
+		for _, platform := range []string{"linux_amd64", "linux_arm64", "darwin_arm64"} {
+			name := command + "_" + platform
+			names = append(names, name)
+			fmt.Fprintf(&checksums, "%x  %s\n", sha256.Sum256([]byte(name)), name)
 		}
 	}
-	if !slices.Equal(commands, builds) || !slices.Contains(commands, "specsync") {
-		t.Fatalf("release build and verification inventories diverged: %v %v", commands, builds)
-	}
-	platforms := []string{"linux_amd64", "linux_arm64", "darwin_arm64"}
-	if got := strings.Count(string(config), "targets: [linux_amd64, linux_arm64, darwin_arm64]"); got != len(commands) {
-		t.Fatalf("platform targets missing: %d", got)
-	}
-	root := t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, "scripts"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(root, "dist"), 0755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, "scripts/release_build.sh"), script, 0644); err != nil {
-		t.Fatal(err)
-	}
-	var checksums strings.Builder
-	for _, command := range commands {
-		for _, platform := range platforms {
-			name := command + "_" + platform
-			raw := []byte("synthetic artifact: " + name)
-			if err := os.WriteFile(filepath.Join(root, "dist", name), raw, 0644); err != nil {
+	complete := checksums.String()
+	entry := fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(target)), target)
+	missing := strings.Replace(complete, entry, "", 1)
+	for _, tc := range []struct {
+		name     string
+		manifest string
+		change   string
+		allow    bool
+	}{
+		{"complete", complete, "", true},
+		{"missing binary", complete, "omit", false},
+		{"binary and checksum both missing", missing, "omit", false},
+		{"missing checksum", missing, "", false},
+		{"duplicate checksum", complete + entry, "", false},
+		{"changed bytes", complete, "corrupt", false},
+		{"unexpected asset", complete, "extra", false},
+		{"symlink to correct bytes", complete, "symlink", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := releaseFixture(t, "scripts/release_build.sh", "scripts/ci_tools.sh", "scripts/release_matrix.go", ".goreleaser.yaml", "go.mod")
+			dir := filepath.Join(root, "dist", "assets")
+			if err := os.MkdirAll(dir, 0755); err != nil {
 				t.Fatal(err)
 			}
-			fmt.Fprintf(&checksums, "%x  %s\n", sha256.Sum256(raw), name)
-		}
-	}
-	checksumPath := filepath.Join(root, "dist/checksums.sha256")
-	if err := os.WriteFile(checksumPath, []byte(checksums.String()), 0644); err != nil {
-		t.Fatal(err)
-	}
-	run := func() ([]byte, error) {
-		cmd := exec.CommandContext(t.Context(), "bash", "scripts/release_build.sh", "--verify-artifacts")
-		cmd.Dir = root
-		return cmd.CombinedOutput()
-	}
-	output, err := run()
-	if err != nil || !strings.Contains(string(output), fmt.Sprintf("(%d binaries)", len(commands)*len(platforms))) {
-		t.Fatalf("complete candidate failed: %v %s", err, output)
-	}
-	if err := os.Remove(filepath.Join(root, "dist/specsync_linux_arm64")); err != nil {
-		t.Fatal(err)
-	}
-	output, err = run()
-	if err == nil || !strings.Contains(string(output), "specsync_linux_arm64") {
-		t.Fatalf("missing specsync artifact passed: %v %s", err, output)
+			write := func(name string, data []byte) {
+				t.Helper()
+				if err := os.WriteFile(filepath.Join(dir, name), data, 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			write("checksums.sha256", []byte(tc.manifest))
+			for _, name := range names {
+				if name != target {
+					write(name, []byte(name))
+				}
+			}
+			switch tc.change {
+			case "omit":
+			case "corrupt":
+				write(target, []byte("changed"))
+			case "symlink":
+				write("../target", []byte(target))
+				if err := os.Symlink("../target", filepath.Join(dir, target)); err != nil {
+					t.Fatal(err)
+				}
+			default:
+				write(target, []byte(target))
+				if tc.change == "extra" {
+					write(".extra", nil)
+				}
+			}
+			cmd := exec.CommandContext(t.Context(), bash, "scripts/release_build.sh", "--verify-artifacts")
+			cmd.Dir = root
+			if output, err := cmd.CombinedOutput(); (err == nil) != tc.allow {
+				t.Fatalf("verify: %v: %s", err, output)
+			}
+		})
 	}
 }
+
+func TestReleaseDraftAssets(t *testing.T) {
+	bash := releaseBash(t, "sha256sum")
+	const name = "soak_linux_amd64"
+	const data = "candidate bytes"
+	digest := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(data)))
+	checksums := fmt.Sprintf("%x  %s\n", sha256.Sum256([]byte(data)), name)
+	manifest := fmt.Sprintf(`{"name":"checksums.sha256","state":"uploaded","id":42,"digest":"sha256:%x"}`, sha256.Sum256([]byte(checksums)))
+	for _, tc := range []struct {
+		name     string
+		filename string
+		state    string
+		digest   string
+		allow    bool
+	}{
+		{"matching digests", name, "uploaded", digest, true},
+		{"same count wrong file", "other", "uploaded", digest, false},
+		{"unfinished upload", name, "starter", digest, false},
+		{"reported mismatch", name, "uploaded", "sha256:wrong", false},
+		{"missing digest", name, "uploaded", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := releaseFixture(t, "scripts/release_upload.sh")
+			dir := filepath.Join(root, "dist", "assets")
+			if err := os.MkdirAll(dir, 0755); err != nil {
+				t.Fatal(err)
+			}
+			for filename, content := range map[string]string{name: data, "checksums.sha256": checksums} {
+				if err := os.WriteFile(filepath.Join(dir, filename), []byte(content), 0644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			bin := filepath.Join(root, "bin")
+			if err := os.WriteFile(filepath.Join(bin, "gh"), []byte("#!"+bash+"\n"+releaseUploadStub), 0755); err != nil {
+				t.Fatal(err)
+			}
+			draft := fmt.Sprintf(`{"draft":true,"tag_name":"v1.0.0","assets":[%s,{"name":%q,"id":41,"state":%q,"digest":%q}]}`,
+				manifest, tc.filename, tc.state, tc.digest)
+			cmd := exec.CommandContext(t.Context(), bash, "scripts/release_upload.sh")
+			cmd.Dir = root
+			cmd.Env = []string{
+				"PATH=" + bin + string(os.PathListSeparator) + os.Getenv("PATH"),
+				"GITHUB_REPOSITORY=fixture/ethguard", "VERSION=v1.0.0",
+				"DRAFT=" + draft,
+			}
+			if output, err := cmd.CombinedOutput(); (err == nil) != tc.allow {
+				t.Fatalf("verify draft: %v: %s", err, output)
+			}
+		})
+	}
+}
+
+const releaseUploadStub = `set -euo pipefail
+case "$*" in
+  'release upload v1.0.0 '*) [[ $# == 5 && -f $4 && -f $5 && $4 != "$5" ]] ;;
+  'release view v1.0.0 '*) echo 123 ;;
+  'api repos/fixture/ethguard/releases/123') echo "$DRAFT" ;;
+  *) exit 97 ;;
+esac
+`

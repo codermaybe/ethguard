@@ -1,0 +1,36 @@
+name: release snapshot
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths:
+      - 'cmd/**'
+      - 'go.mod'
+      - 'go.sum'
+      - '.goreleaser.yaml'
+      - 'scripts/release_*'
+      - '.github/actions/cache-tools/action.yml'
+      - 'scripts/ci_*.sh'
+      - '.github/workflows/snapshot.yml'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: snapshot-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/cache-tools
+      - run: bash scripts/ci_tools.sh goreleaser
+      - run: bash scripts/ci_check.sh snapshot

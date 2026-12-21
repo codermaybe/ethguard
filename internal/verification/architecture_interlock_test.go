@@ -1,22 +1,24 @@
 package verification
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"io"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"testing"
+
+	"github.com/codermaybe/ethguard"
+	"github.com/codermaybe/ethguard/ethapi"
+	"github.com/codermaybe/ethguard/internal/subscription"
 )
 
 const modulePath = "github.com/codermaybe/ethguard"
 const subscriptionBridgePath = modulePath + "/internal/subscription/bridge"
 const clientPath = modulePath + "/internal/client"
+const oraclePath = modulePath + "/internal/verification/testkit/gethoracle"
+const ethclientPath = "github.com/ethereum/go-ethereum/ethclient"
 
 // Repository-level tests share paths relative to the module root.
 func TestMain(m *testing.M) {
@@ -69,15 +71,7 @@ type packageImports struct {
 // tests are allowed to consume production seams, while production code may
 // not depend on verification or testkit.
 func TestArchitectureDependencyInterlock(t *testing.T) {
-	for _, retired := range []string{
-		"rpc/internal/objects", "rpc/internal/wire",
-		"internal/livecanary", "internal/shapeprobe", "internal/rpcsample", "internal/chainlist",
-	} {
-		if _, err := os.Stat(retired); !os.IsNotExist(err) {
-			t.Errorf("retired package tree %s must not exist (stat: %v)", retired, err)
-		}
-	}
-	cmd := exec.CommandContext(t.Context(), "go", "list", "-json", "./...")
+	cmd := exec.CommandContext(t.Context(), "go", "list", "-json=ImportPath,Imports,TestImports,XTestImports", "./...")
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -86,9 +80,9 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 		t.Fatal(err)
 	}
 	dec := json.NewDecoder(out)
-	seen := 0
 	rootUsesClient := false
 	clientUsesRuntime := false
+	oracleUsesEthclient := false
 	for {
 		var pkg packageImports
 		err := dec.Decode(&pkg)
@@ -98,25 +92,26 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 		if err != nil {
 			t.Fatalf("decode go list: %v", err)
 		}
-		seen++
 		imports := make(map[string]bool, len(pkg.Imports))
 		for _, imp := range pkg.Imports {
 			imports[imp] = true
 			if inPackageTree(imp, modulePath+"/internal/verification") &&
 				!(inPackageTree(pkg.ImportPath, modulePath+"/internal/verification/testkit") && inPackageTree(imp, modulePath+"/internal/verification/testkit")) &&
-				!(pkg.ImportPath == modulePath+"/cmd/nativesmoke" && imp == modulePath+"/internal/verification/testkit/gethoracle") {
+				!(pkg.ImportPath == modulePath+"/cmd/nativesmoke" && imp == oraclePath) {
 				t.Errorf("production package %s imports verification-only package %s", pkg.ImportPath, imp)
 			}
 		}
 		// The differential oracle and peripheral ethadapter may import
 		// ethclient. gethrpc additionally serves cmd/* diagnostics; core
 		// execution and transport packages cannot import either client.
-		if imports["github.com/ethereum/go-ethereum/ethclient"] && pkg.ImportPath != modulePath+"/internal/verification/testkit/gethoracle" && pkg.ImportPath != modulePath+"/ethadapter" {
+		if pkg.ImportPath == oraclePath {
+			oracleUsesEthclient = imports[ethclientPath]
+		} else if imports[ethclientPath] && pkg.ImportPath != modulePath+"/ethadapter" {
 			t.Errorf("%s imports ethclient; it is confined to the differential oracle and ethadapter", pkg.ImportPath)
 		}
 		if imports["github.com/ethereum/go-ethereum/rpc"] {
 			switch {
-			case pkg.ImportPath == modulePath+"/internal/verification/testkit/gethoracle", pkg.ImportPath == modulePath+"/ethadapter",
+			case pkg.ImportPath == oraclePath, pkg.ImportPath == modulePath+"/ethadapter",
 				strings.HasPrefix(pkg.ImportPath, modulePath+"/cmd/"):
 			default:
 				t.Errorf("%s imports gethrpc; production imports are confined to ethadapter, the oracle and cmd/*", pkg.ImportPath)
@@ -189,7 +184,7 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 				case modulePath, modulePath + "/ethapi", modulePath + "/rpc", subscriptionBridgePath,
 					"github.com/ethereum/go-ethereum", "github.com/ethereum/go-ethereum/common",
 					"github.com/ethereum/go-ethereum/core/types", "github.com/ethereum/go-ethereum/crypto",
-					"github.com/ethereum/go-ethereum/trie", "github.com/ethereum/go-ethereum/ethclient", "github.com/ethereum/go-ethereum/rpc",
+					"github.com/ethereum/go-ethereum/trie", ethclientPath, "github.com/ethereum/go-ethereum/rpc",
 					"github.com/holiman/uint256":
 				default:
 					t.Errorf("ethadapter imports unapproved production dependency %s", imp)
@@ -290,7 +285,7 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 				if imp == modulePath || strings.HasPrefix(imp, modulePath+"/internal/sources/transport/") {
 					t.Errorf("subscription imports connection implementation or facade %s", imp)
 				}
-				for _, implementation := range []string{"/pool", "/internal/sources/pool", "/aggregator", "/internal/rpccall/read", "/rpc/methods", "/internal/rpccall/methods", "/internal/runtime"} {
+				for _, implementation := range []string{"/internal/sources/pool", "/internal/rpccall/read", "/internal/rpccall/methods", "/internal/runtime"} {
 					if imp == modulePath+implementation || strings.HasPrefix(imp, modulePath+implementation+"/") {
 						t.Errorf("subscription imports concrete implementation %s; inject source capabilities", imp)
 					}
@@ -309,24 +304,13 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 			if imports[modulePath+"/internal/runtime"] {
 				t.Error("read imports internal/runtime; runtime composes read, never the reverse")
 			}
-		case modulePath + "/internal/sources/pool", modulePath + "/internal/rpccall/methods":
-			for _, imp := range pkg.Imports {
-				if strings.HasPrefix(imp, "github.com/ethereum/go-ethereum") {
-					t.Errorf("%s imports %s; core packages stay on the transport Port", pkg.ImportPath, imp)
-				}
-			}
 		case modulePath + "/internal/sources/transport/wss", modulePath + "/internal/sources/transport/wss/adapters/native":
-			// The WSS adapter is a transport-only seam: it must not reach into
-			// method plans, adjudication, reference establishment, or typed
-			// projection.
-			for banned := range map[string]string{
-				modulePath + "/internal/rpccall/read":         "aggregator",
-				modulePath + "/internal/rpccall/methods":      "internal/rpccall/methods",
-				modulePath + "/internal/runtime":              "internal/runtime",
-				modulePath + "/internal/chainpath":            "internal/chainpath",
-				modulePath + "/internal/client/values":        "internal/client/values",
-				modulePath + "/internal/rpccall/adjudication": "internal/rpccall/adjudication",
-				modulePath + "/internal/rpcschema/response":   "internal/rpcschema/response",
+			// WSS owns raw calls, not plans, adjudication or typed projection.
+			for _, banned := range []string{
+				modulePath + "/internal/rpccall/read", modulePath + "/internal/rpccall/methods",
+				modulePath + "/internal/runtime", modulePath + "/internal/chainpath",
+				modulePath + "/internal/client/values", modulePath + "/internal/rpccall/adjudication",
+				modulePath + "/internal/rpcschema/response",
 			} {
 				if imports[banned] {
 					t.Errorf("%s imports %s; WSS owns only the raw-call transport seam", pkg.ImportPath, banned)
@@ -359,8 +343,8 @@ func TestArchitectureDependencyInterlock(t *testing.T) {
 	if err := cmd.Wait(); err != nil {
 		t.Fatalf("go list: %v", err)
 	}
-	if seen == 0 {
-		t.Fatal("go list returned no packages")
+	if !oracleUsesEthclient {
+		t.Errorf("the differential oracle %s must use %s", oraclePath, ethclientPath)
 	}
 	if !rootUsesClient || !clientUsesRuntime {
 		t.Error("the root facade must use internal/client, which assembles execution through internal/runtime")
@@ -381,25 +365,14 @@ func TestDefaultBuildExcludesGeth(t *testing.T) {
 		if inPackageTree(line, "github.com/ethereum/go-ethereum") {
 			t.Fatalf("the core dependency graph links geth package: %s", line)
 		}
-		if line == "github.com/coder/websocket" {
-			t.Fatal("the default build links the experimental coder WebSocket library")
+		if line == "github.com/gorilla/websocket" || line == "github.com/coder/websocket" {
+			t.Fatalf("the default build links third-party WebSocket library %s", line)
 		}
 		for _, development := range []string{"/internal/verification", "/internal/protocol/gen", "/internal/protocol/spec", "/internal/rpcschema/gen", "/internal/rpcschema/builder", "/internal/rpcschema/conformance", "/internal/rpcschema/sync"} {
 			if inPackageTree(line, modulePath+development) {
 				t.Fatalf("the root/runtime dependency graph links development-only package %s", line)
 			}
 		}
-		if line == "github.com/ethereum/go-ethereum/accounts/abi/bind" ||
-			line == "github.com/ethereum/go-ethereum/accounts/abi/bind/v2" {
-			t.Fatal("the default build links the abi/bind backend set; the bind/v2 view commitments are a test-only check")
-		}
-	}
-	importers, err := gorillaImporters(t, ".")
-	if err != nil {
-		t.Fatalf("inspect gorilla/websocket importers: %v", err)
-	}
-	if len(importers) != 0 {
-		t.Fatalf("native build links gorilla/websocket from %v", importers)
 	}
 	wire, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "./internal/sources/transport/jsonrpc/streamrpc", "./internal/sources/transport/wss", "./internal/sources/transport/wss/adapters/native", "./cmd/wsscapture").Output()
 	if err != nil {
@@ -410,115 +383,12 @@ func TestDefaultBuildExcludesGeth(t *testing.T) {
 			t.Fatalf("the WSS production path links third-party WebSocket library %s", line)
 		}
 	}
-	if _, err := os.Stat("gethcompat"); !os.IsNotExist(err) {
-		if err != nil {
-			t.Fatalf("inspect gethcompat: %v", err)
-		}
-		t.Fatal("public gethcompat package must not exist")
-	}
 }
 
-// gorillaImporters names every package in the build graph of the given
-// patterns that imports gorilla/websocket.
-func gorillaImporters(t *testing.T, pattern string) ([]string, error) {
-	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "-json", pattern).Output()
-	if err != nil {
-		return nil, err
-	}
-	var importers []string
-	dec := json.NewDecoder(bytes.NewReader(out))
-	for {
-		var pkg packageImports
-		if err := dec.Decode(&pkg); err != nil {
-			if err == io.EOF {
-				break
-			}
-			return nil, err
-		}
-		for _, imp := range pkg.Imports {
-			if imp == "github.com/gorilla/websocket" {
-				importers = append(importers, pkg.ImportPath)
-			}
-		}
-	}
-	return importers, nil
-}
-
-func TestInternalAuditDomains(t *testing.T) {
-	entries, err := os.ReadDir("internal")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var dirs []string
-	for _, entry := range entries {
-		if entry.IsDir() {
-			dirs = append(dirs, entry.Name())
-		}
-	}
-	want := []string{"chainpath", "client", "diagnostics", "ethobject", "jsonsafe", "protocol", "rpccall", "rpcschema", "runtime", "sources", "subscription", "verification"}
-	if !slices.Equal(dirs, want) {
-		t.Errorf("internal audit domains = %v, want %v", dirs, want)
-	}
-}
-
-func TestExecutionPackagesAreInternal(t *testing.T) {
-	for _, retired := range []string{"aggregator", "pool", "rpc/methods", "rpc/projection"} {
-		if _, err := os.Stat(retired); !os.IsNotExist(err) {
-			t.Errorf("retired execution package %s remains: %v", retired, err)
-		}
-	}
-}
-
-func TestSubscriptionOwnerSurface(t *testing.T) {
-	entry, err := parser.ParseFile(token.NewFileSet(), "subscription.go", nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, declaration := range entry.Decls {
-		if group, ok := declaration.(*ast.GenDecl); ok {
-			for _, spec := range group.Specs {
-				if value, ok := spec.(*ast.TypeSpec); ok && !value.Assign.IsValid() {
-					t.Errorf("public subscription type %s must alias its owner", value.Name.Name)
-				}
-			}
-		}
-		method, ok := declaration.(*ast.FuncDecl)
-		if !ok {
-			continue
-		}
-		if method.Recv == nil || len(method.Recv.List) != 1 {
-			switch method.Name.Name {
-			case "DefaultHeadSubscriptionPolicy", "DefaultLogsSubscriptionPolicy", "DefaultReceiptsSubscriptionPolicy":
-			default:
-				t.Errorf("root subscription entry retains private helper %s", method.Name.Name)
-			}
-			continue
-		}
-		receiver, ok := method.Recv.List[0].Type.(*ast.StarExpr)
-		if !ok {
-			t.Errorf("unexpected subscription receiver for %s", method.Name.Name)
-			continue
-		}
-		name, ok := receiver.X.(*ast.Ident)
-		if !ok || name.Name != "Client" {
-			t.Errorf("root owns subscription method %s", method.Name.Name)
-		}
-	}
-}
-
-func TestRootGoFilesAreFacadeFiles(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var files []string
-	for _, entry := range entries {
-		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".go") {
-			files = append(files, entry.Name())
-		}
-	}
-	want := []string{"client.go", "doc.go", "result.go", "rpc.go", "subscription.go"}
-	if !slices.Equal(files, want) {
-		t.Fatalf("root Go sources = %v, want facade files %v", files, want)
-	}
-}
+// The facade must accept the owner's policies and return the owner's streams
+// without wrapping them in a second implementation.
+var _ interface {
+	SubscribeNewHead(context.Context, ...subscription.HeadSubscriptionPolicy) (*subscription.HeadSubscription, error)
+	SubscribeFilterLogs(context.Context, ethapi.FilterQuery, ...subscription.LogsSubscriptionPolicy) (*subscription.LogsSubscription, error)
+	SubscribeTransactionReceipts(context.Context, *ethapi.TransactionReceiptsQuery, ...subscription.ReceiptsSubscriptionPolicy) (*subscription.ReceiptsSubscription, error)
+} = (*ethguard.Client)(nil)

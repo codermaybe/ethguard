@@ -1,6 +1,4 @@
 # Dependabot: weekly grouped bumps so the running PR list stays small.
-# A PR is only worth reviewing once our 4-gate CI (check/test/build/lint)
-# has already exercised it — failures there mean "decide", not "debug".
 version: 2
 updates:
   - package-ecosystem: gomod

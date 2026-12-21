@@ -844,8 +844,8 @@ func t09FieldRows(t *testing.T) []t09FieldRow {
 // a stale row fails with the method name.
 func TestVerificationFieldLifecycleCoverage(t *testing.T) {
 	rows := t09FieldRows(t)
-	// BlockNumber projects a validated reference; its response spelling and
-	// header mutation coverage live in TestVerificationMethodScenarioBlockNumber.
+	// BlockNumber projects a validated reference. Its projection scenarios
+	// exercise the raw response spelling and malformed headers.
 	seen := map[string]bool{methods.MethodBlockNumber: true}
 	assertSchemaFieldsDeclared(t, t09FieldRow{method: methods.MethodBlockNumber, protected: []string{"$"}})
 	for _, row := range rows {

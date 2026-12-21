@@ -26,6 +26,8 @@ go test ./internal/verification/integration -run '^TestVerification' -count=1
 
 只有在规则有意变更时才给第一条命令设置 `ETHGUARD_UPDATE_METHOD_RULES=1`，并审阅生成差异。字段变更应能解释它是请求绑定、主结果比较、承诺验证、派生值、[扩展或诊断](../design/response-aggregation.md)，还是需要拒绝的输入。仅能被模型解码不说明字段已受保护。
 
+按 RPC 方法和场景筛选单例，例如 `go test ./internal/verification/integration -run '^TestVerificationMethodScenarioCoverage$/^eth_getBalance$/^quorum-boundary$' -count=1`。`eth_blockNumber` 从共同参考点投影高度，核对的是同高、错峰、单源超前、支持不足和无效参考头，不用节点返回的高度标量投票。
+
 ## 用对照样本找出语义边界
 
 - **同义与异义。** 选择不同键序、合法转义等同义输入，再改变一个受保护字段。区分 DATA 的长度与前导零、QUANTITY 的合法编码、缺失、显式 `null`、空数组和空字节。检查公开值是否仍表达原始声明，不能借默认值、重编码或跨源拼接修复坏响应。
@@ -50,7 +52,7 @@ go test ./internal/verification/integration -run '^TestVerification' -count=1
 | `go test ./internal/verification/facade ./ethadapter` | 公开调用、传输对端、返回值、适配器转换与 channel 消费 |
 | `go test ./internal/verification/integration` | 跨模块行为、来源证据、参考点、写入、独立承诺和字段变异 |
 | `go test ./internal/diagnostics/rpcsample -count=1` | 计划、批次、摘要、请求身份、内容回放与篡改反例 |
-| `go test ./internal/verification -run '^TestPackageTestInventoryInterlock$' -count=1` | 没有包内直接测试的包与实际验证归属；不衡量断言充分性 |
+| `bash scripts/ci_check.sh inventory` | 列出当前构建条件下没有直接测试文件的包，供核对跨包验证归属；不衡量断言充分性 |
 
 并发与关闭问题应对相关用例另跑 `-race`；跨包覆盖率、全仓 race、发布 fuzz 与平台任务的区别见[发布门禁](release-contract.md)。报告应注明提交、输入出处、平台、实际运行范围、结果和未观察部分。
 

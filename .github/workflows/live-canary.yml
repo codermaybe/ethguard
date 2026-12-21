@@ -2,12 +2,11 @@
 #
 # This workflow is an observation pipeline, not an offline code gate:
 #   - PR/push CI stays in ci.yml and never contacts a live provider.
-#   - schedule/tag runs acquire Chainlist once, execute the fixed plan, and
-#     publish the manifest, registry copy, report, and digests.
-#   - Scheduled non-passed observations and inconclusive prerelease-tag
-#     observations count as successful report delivery, not audit approval.
-#   - Stable tags and manual runs retain the strict gate. Failed prerelease
-#     observations also remain failures.
+#   - schedule, release-call, and manual runs acquire Chainlist once and publish
+#     the manifest, registry copy, and report.
+#   - Scheduled and prerelease inconclusive observations are report-only, not
+#     audit approval. Failed or invalid observations always fail.
+#   - Stable releases and ordinary manual runs require a passed observation.
 #   - Tool/artifact failures still fail. GitHub hosting is not an independent audit.
 
 name: live-canary
@@ -16,8 +15,6 @@ on:
   schedule:
     # Daily observation. The exact time is not a freshness promise.
     - cron: '17 3 * * *'
-  push:
-    tags: ['v*']
   workflow_call:
     inputs:
       commit_sha:
@@ -78,20 +75,6 @@ jobs:
             *) echo "::error::livecanary process failed with exit ${status[0]}"; exit 1 ;;
           esac
 
-      - name: write artifact checksums
-        if: always()
-        env:
-          OUT_DIR: ${{ runner.temp }}/live-canary
-        run: |
-          set -euo pipefail
-          cd "${OUT_DIR}"
-          : > SHA256SUMS
-          for file in manifest.json registry.json report.json run.log; do
-            if [ -f "${file}" ]; then
-              sha256sum "${file}" >> SHA256SUMS
-            fi
-          done
-
       - name: verify artifact coherence
         id: verify
         if: always()
@@ -114,13 +97,10 @@ jobs:
           echo "state=${state}" >> "${GITHUB_OUTPUT}"
           {
             echo "### Live canary observation: ${state}"
-            if [ "${EVENT_NAME}" = schedule ] && [ "${state}" != passed ]; then
-              echo "Temporary scheduled report-only policy: non-approval is expected; this is not an audit pass or release approval."
+            if [ "${EVENT_NAME}" = schedule ] && [ "${state}" = inconclusive ]; then
+              echo "Scheduled observation inconclusive; report only, not an audit pass or release approval."
             fi
             jq -r '.state_reasons[] | "- \(.category): \(.detail)"' "${OUT_DIR}/report.json"
-            echo '```'
-            cat "${OUT_DIR}/SHA256SUMS"
-            echo '```'
           } >> "${GITHUB_STEP_SUMMARY}"
 
       - name: upload immutable observation artifact
@@ -139,21 +119,4 @@ jobs:
           REF_TYPE: ${{ inputs.release_tag != '' && 'tag' || github.ref_type }}
           OBSERVED_STATE: ${{ steps.observation.outputs.state }}
           CANARY_EXIT_CODE: ${{ steps.canary.outputs.exit_code }}
-        run: |
-          set -euo pipefail
-          case "${OBSERVED_STATE}:${CANARY_EXIT_CODE}" in
-            passed:0) exit 0 ;;
-            failed:1|inconclusive:2)
-              if [ "${EVENT_NAME}" = schedule ]; then
-                echo "::notice::Scheduled non-approval recorded (${OBSERVED_STATE}); see Summary and artifact. No audit or release approval."
-                exit 0
-              fi
-              if [ "${REF_TYPE}" = tag ] && [[ "${REF_NAME}" == *-* ]] && [ "${OBSERVED_STATE}" = inconclusive ]; then
-                echo "::notice::Prerelease canary was inconclusive; artifact delivered without audit or release approval."
-                exit 0
-              fi
-              ;;
-            *) echo "::error::Canary exit code does not match a verified observation"; exit 1 ;;
-          esac
-          echo "::error::live canary did not pass; state and failure classification are in the uploaded artifact"
-          exit 1
+        run: bash scripts/live_canary.sh enforce

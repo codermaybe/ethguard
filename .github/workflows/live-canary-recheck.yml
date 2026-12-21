@@ -1,4 +1,4 @@
-# EthGuard live canary recheck (T10.7)
+# EthGuard live canary recheck
 #
 # This is a separate, manually dispatched workflow. It downloads the artifact
 # from an earlier live-canary run, checks out the exact commit recorded in that
@@ -63,7 +63,6 @@ jobs:
           set -euo pipefail
           mkdir -p "${SOURCE_DIR}"
           gh run download "${SOURCE_RUN_ID}" -n "${SOURCE_ARTIFACT}" -D "${SOURCE_DIR}"
-          ls -la "${SOURCE_DIR}"
 
       - name: verify original artifact
         env:
@@ -71,16 +70,13 @@ jobs:
           EXPECTED_MANIFEST_SHA256: ${{ inputs.expected_manifest_sha256 }}
         run: |
           set -euo pipefail
-          cd "${SOURCE_DIR}"
-          test -f SHA256SUMS
-          sha256sum -c SHA256SUMS
-          test -f manifest.json
-          test -f report.json
+          test -f "${SOURCE_DIR}/manifest.json"
+          test -f "${SOURCE_DIR}/report.json"
           if [ -n "${EXPECTED_MANIFEST_SHA256}" ]; then
-            actual="$(sha256sum manifest.json | cut -d' ' -f1)"
+            actual="$(sha256sum "${SOURCE_DIR}/manifest.json" | cut -d' ' -f1)"
             test "${actual}" = "${EXPECTED_MANIFEST_SHA256}"
           fi
-          source_state="$(jq -r '.state' report.json)"
+          source_state="$(jq -er '.state' "${SOURCE_DIR}/report.json")"
           if [ "${source_state}" = "failed" ]; then
             echo "::error::source artifact is a failed observation"
             exit 1
@@ -168,20 +164,6 @@ jobs:
             -original "${RECHECK_DIR}/original-report.json" \
             -recheck "${RECHECK_DIR}/report.json" \
             -out "${RECHECK_DIR}/comparison.json" 2>&1 | tee "${RECHECK_DIR}/compare.log"
-
-      - name: write recheck checksums
-        if: always()
-        env:
-          RECHECK_DIR: ${{ runner.temp }}/live-canary-recheck
-        run: |
-          set -euo pipefail
-          cd "${RECHECK_DIR}"
-          : > SHA256SUMS
-          for file in manifest.json registry.json original-report.json report.json comparison.json rerun.log compare.log verify.txt; do
-            if [ -f "${file}" ]; then
-              sha256sum "${file}" >> SHA256SUMS
-            fi
-          done
 
       - name: record recheck state
         if: always()

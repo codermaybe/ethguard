@@ -1,67 +1,19 @@
-# EthGuard CI
-#
-# Concurrency is collapsed so a force-push to an open PR does not queue stale
-# runs. Race detection and cross-package coverage run separately because their
-# combined instrumentation can materially change runtime behavior.
-
 name: ci
 
 on:
   push:
     branches: [master]
   pull_request:
-  # Weekly report-only deadcode inventory runs off this cron; govulncheck is a
-# blocking gate on push and pull requests.
-  schedule:
-    - cron: '0 4 * * 1'
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  FORCE_COLOR: "1"
-
 jobs:
-  release-config:
-    name: release configuration
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          distribution: goreleaser
-          version: v2.20.0
-          install-only: true
-      - name: validate release configuration
-        run: bash ./scripts/ci_check.sh release-config
-
-  release-assets:
-    name: release snapshot assets
-    runs-on: ubuntu-latest
-    needs: [release-config, check]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
-        with:
-          distribution: goreleaser
-          version: v2.20.0
-          install-only: true
-      - name: build and verify release snapshot
-        run: bash ./scripts/ci_check.sh release-assets
-
-  # Gate 1: fast hygiene. Fail here before paying for the test matrix.
   check:
-    name: gofmt / tidy / vet
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -70,215 +22,38 @@ jobs:
           go-version-file: go.mod
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.11"
-      - name: shared source and compile gate
-        run: bash ./scripts/ci_check.sh quality
+          python-version: '3.11'
+      - uses: ./.github/actions/cache-tools
+      - run: bash scripts/ci_tools.sh
+      - run: bash scripts/ci_check.sh check
 
-  release-race:
-    name: release race gate
+  analysis:
     runs-on: ubuntu-latest
-    needs: check
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: uninstrumented full-suite race detector
-        run: bash ./scripts/ci_check.sh race
+      - uses: ./.github/actions/cache-tools
+      - run: bash scripts/ci_check.sh analysis
 
-  # Gate 2: unit + race (part of the full suite; kept as one job while the
-  # suite stays this fast — split into shards only when it grows).
-  # The full suite uses -race; compile-only and focused transport checks are
-  # separate gates with their own scope.
   test:
-    name: test (full suite)
     runs-on: ubuntu-latest
-    needs: check
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: package-local race coverage and cross-package coverage
-        run: bash ./scripts/ci_check.sh coverage
-      - uses: actions/upload-artifact@v7
-        with:
-          name: coverage
-          path: |
-            ${{ runner.temp }}/coverage.out
-            ${{ runner.temp }}/coverage-cross.out
-          if-no-files-found: error
-          retention-days: 7
+      - run: bash scripts/ci_check.sh test
 
-  # The roadmap's closing checks declare a dedicated verification gate beyond
-  # the unit suite: the ^TestVerification integration module under the race
-  # detector, run twice with shuffled order, so ordering or repeat-dependent
-  # failures surface. It is its own job so such a failure is distinguishable
-  # from a unit-suite failure in the checks list.
-  verification:
-    name: verification gate (race ×2, shuffled)
-    runs-on: ubuntu-latest
-    needs: check
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: TestVerification race ×2 shuffled
-        run: bash ./scripts/ci_check.sh verification
-
-  # Build once so compilation failures are distinguishable from test failures
-  # in the required checks list.
-  build:
-    name: build (all packages)
-    runs-on: ubuntu-latest
-    needs: check
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: go build
-        run: bash ./scripts/ci_check.sh build
-
-  # Cross-platform baseline: the tree must build and vet on Windows too.
-  # .gitattributes pins LF checkouts, so the working tree is byte-identical
-  # to the Linux jobs. IPC additionally runs against real Windows named pipes;
-  # cross-compilation alone is not evidence of pipe I/O correctness.
   windows:
-    name: build / vet / IPC (windows)
     runs-on: windows-latest
-    needs: check
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-      - name: go build
-        run: go build ./...
-      - name: go vet
-        run: go vet ./...
-      - name: shared duplex and IPC contracts
-        run: go test -race ./internal/sources/transport/jsonrpc/streamrpc ./internal/sources/transport/ipc
-      - name: geth adapter contracts
-        run: go test -race ./ethadapter
-      - name: real Windows named pipe integration
-        run: go test -race ./internal/sources/transport/ipc -run '^TestWindowsNamedPipe' -count=1 -v
-
-  # Link-time gate: native execution excludes every geth package and ethadapter.
-  # The adapter and differential oracle are explicit consumers of the core.
-  linktime:
-    name: native architecture and oracle isolation
-    runs-on: ubuntu-latest
-    needs: check
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: native graph, oracle, and transport tests
-        run: bash ./scripts/ci_check.sh linktime
-
-  # Scheduled fuzzing exercises untrusted JSON and WebSocket frame parsers
-  # outside the pull-request critical path. Any discovered input is emitted by
-  # Go as a corpus file and must be committed as a deterministic regression.
-  # Use the release contract's count budget to avoid Go duration-deadline races.
-  fuzz:
-    name: scheduled fuzz (count budget)
-    if: github.event_name == 'schedule'
-    runs-on: ubuntu-latest
-    needs: check
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: JSON safety
-        run: go test ./internal/jsonsafe -run=^$ -fuzz=FuzzValidateClassifies -fuzztime=1000000x -parallel=2 -timeout=10m
-      - name: JSON-RPC response decoder
-        run: go test ./internal/sources/transport/jsonrpc/rpcwire -run=^$ -fuzz=FuzzDecodeResponse -fuzztime=1000000x -parallel=2 -timeout=10m
-      - name: WebSocket frame stream
-        run: go test ./internal/sources/transport/wss/adapters/native -run=^$ -fuzz=FuzzFrameStream -fuzztime=1000000x -parallel=2 -timeout=10m
-      - name: WebSocket frame writer
-        run: go test ./internal/sources/transport/wss/adapters/native -run=^$ -fuzz=FuzzWriteFrameRoundTrip -fuzztime=1000000x -parallel=2 -timeout=10m
-      - name: IPC JSON message boundaries
-        run: go test ./internal/sources/transport/ipc -run=^$ -fuzz=FuzzIPCMessageScanner -fuzztime=1000000x -parallel=2 -timeout=10m
-      - name: access-list encoder
-        run: go test ./internal/ethobject/accesslist -run=^$ -fuzz=FuzzEncodeIdempotent -fuzztime=1000000x -parallel=2 -timeout=10m
-      - name: block encoder
-        run: go test ./internal/ethobject/block -run=^$ -fuzz=FuzzEncodeIdempotent -fuzztime=1000000x -parallel=2 -timeout=10m
-      - name: fee-history encoder
-        run: go test ./internal/ethobject/feehistory -run=^$ -fuzz=FuzzEncodeIdempotentAndNormalizeAgrees -fuzztime=1000000x -parallel=2 -timeout=10m
-      - name: log encoder
-        run: go test ./internal/ethobject/log -run=^$ -fuzz=FuzzEncodeIdempotent -fuzztime=1000000x -parallel=2 -timeout=10m
-      - name: receipt encoder
-        run: go test ./internal/ethobject/receipt -run=^$ -fuzz=FuzzEncodeKeyStableAndIdempotent -fuzztime=1000000x -parallel=2 -timeout=10m
-      - name: transaction encoder
-        run: go test ./internal/ethobject/transaction -run=^$ -fuzz=FuzzEncodeIdempotent -fuzztime=1000000x -parallel=2 -timeout=10m
-      - name: canonical wire normalizer
-        run: go test ./internal/rpcschema/codec -run=^$ -fuzz=FuzzNormalize -fuzztime=1000000x -parallel=2 -timeout=10m
-      - name: archive discovered fuzz corpus
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: fuzz-corpus-${{ github.run_id }}
-          path: |
-            internal/jsonsafe/testdata/fuzz/
-            internal/sources/transport/jsonrpc/rpcwire/testdata/fuzz/
-            internal/sources/transport/wss/adapters/native/testdata/fuzz/
-            internal/sources/transport/ipc/testdata/fuzz/
-            internal/ethobject/accesslist/testdata/fuzz/
-            internal/ethobject/block/testdata/fuzz/
-            internal/ethobject/feehistory/testdata/fuzz/
-            internal/ethobject/log/testdata/fuzz/
-            internal/ethobject/receipt/testdata/fuzz/
-            internal/ethobject/transaction/testdata/fuzz/
-            internal/rpcschema/codec/testdata/fuzz/
-          if-no-files-found: ignore
-          retention-days: 14
-
-  # Lint gate: .golangci.yml is tuned to zero baseline noise on the current
-  # tree, so it blocks PRs. Policy rationale lives in .golangci.yml itself.
-  lint:
-    name: golangci-lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: pinned lint, default and anvil
-        run: bash ./scripts/ci_check.sh lint
-
-  # Reachable vulnerabilities are a release gate. The repository-owned script
-  # pins the scanner version so @latest cannot silently raise the Go toolchain
-  # requirement, and keeps local preflight and CI behavior identical.
-  govulncheck:
-    name: govulncheck
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: Scan reachable vulnerabilities
-        run: bash ./scripts/ci_check.sh govulncheck
-
-  # Weekly report-only dead-code inventory. Library exports are normally
-  # unreachable from tests because external consumers reach them, so running
-  # this on every push would add noise without acting as a correctness gate.
-  # The tool is pinned to keep the scheduled job compatible and reproducible.
-  deadcode:
-    name: deadcode inventory (report-only)
-    if: github.event_name == 'schedule'
-    continue-on-error: true
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-      - name: install deadcode
-        run: go install golang.org/x/tools/cmd/deadcode@v0.41.0
-      - name: unreachable funcs
-        run: ~/go/bin/deadcode -test ./...
+      - run: go build ./...
+      - run: go vet ./...
+      - name: duplex, IPC (including real named pipes) and adapter contracts
+        run: go test -race -count=1 -v ./internal/sources/transport/jsonrpc/streamrpc ./internal/sources/transport/ipc ./ethadapter

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Run from the release checkout root. This gate reads repository state only;
-# success evidence is written after every candidate check passes.
+# Run from the release checkout root. Write job outputs only after all gates pass.
 set -euo pipefail
 
 fail() {
@@ -8,6 +7,7 @@ fail() {
     exit 1
 }
 
+[[ ${GITHUB_REF:-} == refs/heads/master ]] || fail 'dispatch release from master only'
 for variable in VERSION EXPECTED_SHA GITHUB_REPOSITORY GITHUB_OUTPUT GITHUB_STEP_SUMMARY; do
     [[ -n ${!variable:-} ]] || fail "${variable} must be supplied by the release workflow"
 done
@@ -36,25 +36,21 @@ if ! checkout_status="$(git status --porcelain --untracked-files=all)"; then
 fi
 [[ -z "$checkout_status" ]] || fail 'checkout must be clean; inspect changes made before the candidate gate'
 [[ ! -e dist && ! -L dist ]] || fail 'dist already exists; inspect leftover build artifacts before rerunning'
-[[ ! -e release-evidence && ! -L release-evidence ]] || fail 'release-evidence already exists; inspect leftover candidate evidence before rerunning'
 
 if ! remote_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/master" --jq .object.sha)"; then
     fail 'cannot read remote master; check repository access and contents: read permission'
 fi
 [[ "$remote_sha" == "$EXPECTED_SHA" ]] || fail 'master has moved since dispatch; start a new release run from the current master commit'
-if ! ci_runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=master&event=push&head_sha=$EXPECTED_SHA&status=completed&per_page=100")"; then
+if ! ci_runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=master&event=push&head_sha=$EXPECTED_SHA&per_page=100")"; then
     fail 'cannot read push CI status for the dispatch commit; check repository access and actions: read permission'
 fi
 if ! jq -e --arg sha "$EXPECTED_SHA" '
-    any(.workflow_runs[]?;
-        .head_sha == $sha
-        and .head_branch == "master"
-        and .event == "push"
-        and .status == "completed"
-        and .conclusion == "success"
-    )
+    .workflow_runs
+    | map(select(.head_sha == $sha and .head_branch == "master" and .event == "push"))
+    | max_by(.run_number, .run_attempt)
+    | (.run_number | type == "number") and .status == "completed" and .conclusion == "success"
 ' <<< "$ci_runs" >/dev/null; then
-    fail 'push CI has not completed successfully for the dispatch commit; wait for the matching master run before retrying release'
+    fail 'the latest master push CI for this SHA must complete successfully before release'
 fi
 tag_status=0
 git ls-remote --exit-code --tags "https://github.com/$GITHUB_REPOSITORY.git" "refs/tags/$VERSION" || tag_status=$?
@@ -64,17 +60,6 @@ case "$tag_status" in
     *) fail "cannot look up remote tag $VERSION; inspect the git error above and check repository access" ;;
 esac
 
-if ! releases="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate --slurp)"; then
-    fail 'cannot list existing releases; check repository access and contents: read permission'
-fi
-if ! jq -e --arg version "$VERSION" 'all(.[][]; .tag_name != $version)' <<< "$releases" >/dev/null; then
-    fail "release $VERSION already exists or the releases response is invalid; inspect existing drafts and published releases, then select an unused version"
-fi
-if ! previous="$(jq -r '[.[][] | select(.draft == false)][0].tag_name // empty' <<< "$releases")"; then
-    fail 'cannot identify the previous published release from the releases response'
-fi
-
-mkdir release-evidence
-printf '%s\n' "$EXPECTED_SHA" > release-evidence/commit.txt
+previous=$(bash scripts/release_previous.sh)
 printf 'sha=%s\nversion=%s\nprevious=%s\n' "$EXPECTED_SHA" "$VERSION" "$previous" >> "$GITHUB_OUTPUT"
 printf '### Candidate %s\n\nCommit: %s\nPrevious published release: %s\n' "$VERSION" "\`$EXPECTED_SHA\`" "\`$previous\`" >> "$GITHUB_STEP_SUMMARY"

@@ -24,12 +24,14 @@ func TestBalanceReferenceCancellationKeepsAdmittedEvidence(t *testing.T) {
 	cause := errors.New("caller stopped ancestry establishment")
 	var parents atomic.Int32
 	allParents := make(chan struct{})
+	heads := make([]json.RawMessage, len(nodes))
 	for i, node := range nodes {
-		node.ReturnRaw("eth_getBlockByNumber", wireHeader(referenceHeader(uint64(20+2*i))))
+		heads[i] = wireHeader(referenceHeader(uint64(20 + 2*i)))
+		node.ReturnRaw("eth_getBlockByNumber", heads[i])
 		node.Handle("eth_getBlockByHash", func(call rpctest.Call) (any, error) {
 			if parents.Add(1) == 3 {
-				close(allParents)
 				cancel(cause)
+				close(allParents)
 			}
 			select {
 			case <-allParents:
@@ -49,36 +51,55 @@ func TestBalanceReferenceCancellationKeepsAdmittedEvidence(t *testing.T) {
 		t.Fatalf("canceled business read lost cancellation/evidence: %v / %+v / %v", value, result, err)
 	}
 	ref := result.Decision.Reference
-	validated := 0
-	for _, source := range ref.Sources {
-		if source.Answer.Interpretation.State == rpc.InterpretationValidated {
-			validated++
-		}
-	}
-	if validated < 2 || ref.Status != rpc.Unknown || ref.Hash != "" || ref.Adjudication.Reason != rpc.ReasonUnassessed || ref.Adjudication.Basis != 3 || ref.Adjudication.Required != 2 || len(ref.Participants) != 3 || len(ref.CollectionFaults) != 1 || !errors.Is(ref.CollectionFaults[0], cause) {
+	if len(ref.Sources) != len(nodes) || ref.Status != rpc.Unknown || ref.Hash != "" || ref.Adjudication.Reason != rpc.ReasonUnassessed || ref.Adjudication.Basis != 3 || ref.Adjudication.Required != 2 || len(ref.Participants) != 3 || len(ref.CollectionFaults) != 1 || !errors.Is(ref.CollectionFaults[0], cause) {
 		t.Fatalf("partial reference was replaced by a vote result: %+v", ref)
 	}
 	captured, done, captureErr := capture.Result()
 	if !done || captureErr != nil || !errors.Is(captured.Err, cause) || !reflect.DeepEqual(captured.Decision, result.Decision) {
 		t.Fatalf("capture lost formed reference: %+v / %v / %v", captured, done, captureErr)
 	}
-	rawHeads := 0
-	for _, raw := range result.SourceEvidence.Raw {
-		if raw.Method == "anchor" && raw.Stage == "response" && len(raw.Value) != 0 {
-			rawHeads++
-		}
-	}
-	if rawHeads < 2 {
-		t.Fatalf("admitted head capture missing: %+v", result.SourceEvidence)
-	}
+	// Two admitted tips can start a parent lookup on all three nodes. The
+	// minority tip may be canceled before the server ever sees its request.
+	validated := 0
+	sources := client.Sources()
 	for i, node := range nodes {
-		if len(businessCalls(node.Calls(), "eth_getBalance")) != 0 || len(businessCalls(node.Calls(), "eth_getBlockByNumber")) != 1 || len(businessCalls(node.Calls(), "eth_getBlockByHash")) != 1 {
-			t.Fatalf("source %d dispatched business or repeated reference work: %+v", i, node.Calls())
+		calls := node.Calls()
+		if n := len(businessCalls(calls, "eth_getBalance")); n != 0 {
+			t.Fatalf("source %d received %d balance requests after reference failure", i, n)
 		}
-		h := client.Sources()[i].Health
+		if n := len(businessCalls(calls, "eth_getBlockByHash")); n != 1 {
+			t.Fatalf("source %d received %d parent requests, want 1", i, n)
+		}
+		tips := len(anchorCalls(calls))
+		if tips > 1 {
+			t.Fatalf("source %d received %d tip requests, want at most 1", i, tips)
+		}
+		source := ref.Sources[i]
+		if source.Answer.Interpretation.State == rpc.InterpretationValidated {
+			validated++
+			if tips != 1 || source.Source.URL != node.URL() {
+				t.Fatalf("source %d validated without a matching tip request: %+v", i, source)
+			}
+			seen := 0
+			for _, raw := range result.SourceEvidence.Raw {
+				if raw.Method == "anchor" && raw.Stage == "response" && raw.Source == source.Source {
+					seen++
+					if !bytes.Equal(raw.Value, heads[i]) {
+						t.Fatalf("source %d: admitted tip bytes changed", i)
+					}
+				}
+			}
+			if seen != 1 {
+				t.Fatalf("source %d: captured admitted tip %d times, want 1", i, seen)
+			}
+		}
+		h := sources[i].Health
 		if h.Failures != 0 || h.Successes > 1 || h.RequestInFlight != 0 {
 			t.Fatalf("source %d health/join: %+v", i, h)
 		}
+	}
+	if validated < ref.Adjudication.Required {
+		t.Fatalf("only %d admitted tips retained, want at least %d", validated, ref.Adjudication.Required)
 	}
 	assertFailedReferenceEvents(t, sink)
 }
