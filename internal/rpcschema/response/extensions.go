@@ -2,11 +2,12 @@ package response
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 	"unsafe"
 
@@ -200,29 +201,28 @@ func collectExtensions(samples []ExtensionSample, digest func([]byte) [sha256.Si
 		}
 	}
 	fieldOf := func(ref extensionRef) extensionValue { return samples[ref.sample].fields[ref.field] }
-	sort.Slice(refs, func(i, j int) bool {
-		a, b := refs[i], refs[j]
+	slices.SortFunc(refs, func(a, b extensionRef) int {
 		x, y := fieldOf(a), fieldOf(b)
-		if x.path != y.path {
-			return x.path < y.path
+		if n := cmp.Compare(x.path, y.path); n != 0 {
+			return n
 		}
-		if len(x.value) != len(y.value) {
-			return len(x.value) < len(y.value)
+		if n := cmp.Compare(len(x.value), len(y.value)); n != 0 {
+			return n
 		}
 		if n := bytes.Compare(a.digest[:], b.digest[:]); n != 0 {
-			return n < 0
+			return n
 		}
 		if n := bytes.Compare(x.value, y.value); n != 0 {
-			return n < 0
+			return n
 		}
 		sa, sb := samples[a.sample].Source, samples[b.sample].Source
-		if sa.Name != sb.Name {
-			return sa.Name < sb.Name
+		if n := cmp.Compare(sa.Name, sb.Name); n != 0 {
+			return n
 		}
-		if sa.URL != sb.URL {
-			return sa.URL < sb.URL
+		if n := cmp.Compare(sa.URL, sb.URL); n != 0 {
+			return n
 		}
-		return sa.ID < sb.ID
+		return cmp.Compare(sa.ID, sb.ID)
 	})
 	same := func(a, b extensionRef) bool {
 		x, y := fieldOf(a), fieldOf(b)

@@ -82,6 +82,58 @@ func TestExtensionsDistinctBytesSurviveHashCollisions(t *testing.T) {
 	}
 }
 
+func TestExtensionsEqualLengthHashCollisionOrdersRawBytesAndSources(t *testing.T) {
+	makeSample := func(id, name, url string, x, y string) ExtensionSample {
+		value, err := jsonsafe.Parse([]byte(`{"x":` + x + `,"y":` + y + `}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		sample, err := extractExtensions(rpc.SourceRef{ID: id, Name: name, URL: url}, value, allUnknown)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sample
+	}
+	samples := []ExtensionSample{
+		makeSample("z-id", "same", "url-z", `"bb"`, `1`),
+		makeSample("a-id", "same", "url-a", `"bb"`, `1`),
+		makeSample("c-id", "same", "url-a", `"aa"`, `1`),
+		makeSample("b-id", "same", "url-a", `"bb"`, `1`),
+		makeSample("d-id", "name-a", "url-z", `"bb"`, `1`),
+	}
+	result, err := collectExtensions(samples, func([]byte) [sha256.Size]byte { return [sha256.Size]byte{} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Fields) != 3 {
+		t.Fatalf("field groups = %d, want three exact values: %+v", len(result.Fields), result.Fields)
+	}
+	want := []struct {
+		path, value string
+		sources     []string
+	}{
+		{"/x", `"aa"`, []string{"c-id"}},
+		{"/x", `"bb"`, []string{"d-id", "a-id", "b-id", "z-id"}},
+		{"/y", `1`, []string{"d-id", "a-id", "b-id", "c-id", "z-id"}},
+	}
+	for i, field := range result.Fields {
+		if field.Path != want[i].path || string(field.Value) != want[i].value || len(field.Sources) != len(want[i].sources) {
+			t.Fatalf("field %d = %+v, want %+v", i, field, want[i])
+		}
+		for j, source := range field.Sources {
+			if source.ID != want[i].sources[j] {
+				t.Fatalf("field %d source %d = %q, want %q", i, j, source.ID, want[i].sources[j])
+			}
+		}
+	}
+	clone := result.Clone()
+	clone.Fields[1].Value[1] = 'x'
+	clone.Fields[1].Sources[0].Name = "changed"
+	if string(result.Fields[1].Value) != `"bb"` || result.Fields[1].Sources[0].Name != "name-a" {
+		t.Fatal("extension delivery aliases its clone")
+	}
+}
+
 func TestExtensionsCompleteAboveFormerLimits(t *testing.T) {
 	var raw strings.Builder
 	raw.WriteByte('{')
