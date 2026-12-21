@@ -371,7 +371,10 @@ func mcBuildFixtures(t testing.TB, tx *types.Transaction, to, from common.Addres
 	if err != nil {
 		t.Fatal(err)
 	}
-	blockFields := mcFields(t, head)
+	var blockFields map[string]json.RawMessage
+	if err := json.Unmarshal(cfg.HeadersByHash[string(f.BlockHash)], &blockFields); err != nil {
+		t.Fatal(err)
+	}
 	blockFields["transactions"] = mcJSON(t, []json.RawMessage{f.TxRaw})
 	blockFields["uncles"] = json.RawMessage(`[]`)
 	blockFields["size"] = mcJSON(t, fmt.Sprintf("0x%x", types.NewBlockWithHeader(head).WithBody(types.Body{Transactions: types.Transactions{tx}}).Size()))
