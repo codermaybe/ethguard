@@ -25,18 +25,6 @@ func validateView(view jsonsafe.Value) (response.ReceiptFields, error) {
 	if err != nil {
 		return fields, fmt.Errorf("receipt: %w", err)
 	}
-	if err := fields.Logs.Elements(func(i int, row jsonsafe.Value) error {
-		item, err := response.ReadLog(row, true)
-		if err != nil {
-			return err
-		}
-		if err := log.ValidateFields(item); err != nil {
-			return fmt.Errorf("receipt logs[%d]: %w", i, err)
-		}
-		return nil
-	}); err != nil {
-		return fields, err
-	}
 	if fields.Status.Kind() == 0 && fields.Root.Kind() == 0 {
 		return fields, fmt.Errorf("receipt: missing status or root")
 	}
@@ -46,11 +34,18 @@ func validateView(view jsonsafe.Value) (response.ReceiptFields, error) {
 			return fields, fmt.Errorf("receipt: status must be failure (0) or success (1)")
 		}
 	}
+	if err := validateReceiptNumbers(fields); err != nil {
+		return fields, err
+	}
+	var bloom protocol.Bloom
 	txHash, blockHash := checkedString(fields.TransactionHash), checkedString(fields.BlockHash)
 	if err := fields.Logs.Elements(func(i int, row jsonsafe.Value) error {
 		item, err := response.ReadLog(row, true)
 		if err != nil {
 			return err
+		}
+		if err := log.ValidateFields(item); err != nil {
+			return fmt.Errorf("receipt logs[%d]: %w", i, err)
 		}
 		if hash := checkedString(item.TransactionHash); hash != zeroHash && hash != txHash {
 			return fmt.Errorf("receipt logs[%d]: transactionHash %s does not match receipt transactionHash %s", i, hash, txHash)
@@ -58,21 +53,17 @@ func validateView(view jsonsafe.Value) (response.ReceiptFields, error) {
 		if hash := checkedString(item.BlockHash); hash != zeroHash && hash != blockHash {
 			return fmt.Errorf("receipt logs[%d]: blockHash %s does not match receipt blockHash %s", i, hash, blockHash)
 		}
-		return nil
+		if err := validateUint64Fields(item.BlockNumber, item.TransactionIndex, item.LogIndex, item.BlockTimestamp); err != nil {
+			return err
+		}
+		return addLogBloom(&bloom, item)
 	}); err != nil {
-		return fields, err
-	}
-	bloom, err := bloomFromLogs(fields.Logs)
-	if err != nil {
 		return fields, err
 	}
 	var supplied protocol.Bloom
 	decodeCheckedHex(supplied[:], fields.LogsBloom)
 	if supplied != bloom {
 		return fields, fmt.Errorf("receipt: logsBloom disagrees with logs")
-	}
-	if err := validateReceiptNumbers(view); err != nil {
-		return fields, err
 	}
 	return fields, nil
 }
@@ -102,25 +93,15 @@ func checkMinedIdentity(fields response.ReceiptFields) error {
 	return nil
 }
 
-// bloomFromLogs reads schema-checked addresses and topics, never log data.
-func bloomFromLogs(logs jsonsafe.Value) (protocol.Bloom, error) {
-	var bloom protocol.Bloom
-	if err := logs.Elements(func(_ int, row jsonsafe.Value) error {
-		item, err := response.ReadLog(row, true)
-		if err != nil {
-			return err
-		}
-		var address [protocol.AddressLength]byte
-		decodeCheckedHex(address[:], item.Address)
-		bloom.Add(address[:])
-		return item.Topics.Elements(func(_ int, topic jsonsafe.Value) error {
-			var hash [protocol.HashLength]byte
-			decodeCheckedHex(hash[:], topic)
-			bloom.Add(hash[:])
-			return nil
-		})
-	}); err != nil {
-		return bloom, err
-	}
-	return bloom, nil
+// addLogBloom reads schema-checked addresses and topics, never log data.
+func addLogBloom(bloom *protocol.Bloom, item response.LogFields) error {
+	var address [protocol.AddressLength]byte
+	decodeCheckedHex(address[:], item.Address)
+	bloom.Add(address[:])
+	return item.Topics.Elements(func(_ int, topic jsonsafe.Value) error {
+		var hash [protocol.HashLength]byte
+		decodeCheckedHex(hash[:], topic)
+		bloom.Add(hash[:])
+		return nil
+	})
 }

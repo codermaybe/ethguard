@@ -14,17 +14,9 @@ import (
 // validation. Metadata limits are project admission rules, not QUANTITY's wire
 // definition or a side effect of constructing an RLP input. Optional absence is
 // preserved; schema validation has already rejected illegal nulls.
-func validateReceiptNumbers(view jsonsafe.Value) error {
-	fields, err := response.ReadReceipt(view, true)
-	if err != nil {
+func validateReceiptNumbers(fields response.ReceiptFields) error {
+	if err := validateUint64Fields(fields.CumulativeGasUsed, fields.TransactionIndex, fields.GasUsed, fields.BlobGasUsed); err != nil {
 		return err
-	}
-	for _, value := range []jsonsafe.Value{fields.CumulativeGasUsed, fields.TransactionIndex, fields.GasUsed, fields.BlobGasUsed} {
-		if value.Kind() != 0 {
-			if _, err := checkedUint64(value); err != nil {
-				return fmt.Errorf("receipt: invalid payload")
-			}
-		}
 	}
 	if fields.Type.Kind() != 0 {
 		kind, err := checkedUint64(fields.Type)
@@ -32,20 +24,18 @@ func validateReceiptNumbers(view jsonsafe.Value) error {
 			return fmt.Errorf("receipt: type exceeds EIP-2718 envelope range")
 		}
 	}
-	return fields.Logs.Elements(func(_ int, row jsonsafe.Value) error {
-		log, err := response.ReadLog(row, true)
-		if err != nil {
-			return err
-		}
-		for _, value := range []jsonsafe.Value{log.BlockNumber, log.TransactionIndex, log.LogIndex, log.BlockTimestamp} {
-			if value.Kind() != 0 {
-				if _, err := checkedUint64(value); err != nil {
-					return fmt.Errorf("receipt: invalid payload")
-				}
+	return nil
+}
+
+func validateUint64Fields(values ...jsonsafe.Value) error {
+	for _, value := range values {
+		if value.Kind() != 0 {
+			if _, err := checkedUint64(value); err != nil {
+				return fmt.Errorf("receipt: invalid payload")
 			}
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // checkedUint64 consumes a schema-checked QUANTITY or HexByte. Plain JSON can

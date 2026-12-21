@@ -12,6 +12,8 @@ import (
 
 	"github.com/codermaybe/ethguard/ethapi"
 	"github.com/codermaybe/ethguard/internal/jsonsafe"
+	"github.com/codermaybe/ethguard/internal/protocol"
+	"github.com/codermaybe/ethguard/internal/rpcschema/response"
 )
 
 // The former implementation stays here as an independent geth oracle and
@@ -100,8 +102,14 @@ func bloomView(t testing.TB, rows []ethapi.Log) jsonsafe.Value {
 }
 func borrowedBloom(t testing.TB, view jsonsafe.Value) string {
 	t.Helper()
-	bloom, err := bloomFromLogs(view)
-	if err != nil {
+	var bloom protocol.Bloom
+	if err := view.Elements(func(_ int, row jsonsafe.Value) error {
+		item, err := response.ReadLog(row, true)
+		if err != nil {
+			return err
+		}
+		return addLogBloom(&bloom, item)
+	}); err != nil {
 		t.Fatal(err)
 	}
 	return hexutil.Encode(bloom[:])
